@@ -16,6 +16,7 @@ from tsz_agent.storage import Store, digest
 from . import candidates, dictionary_materials, gateway, runtime
 from .lexicon import (
     AGENTS,
+    EQUIVALENT_REVIEW_TASK,
     EQUIVALENT_SENSE_TASK,
     Equivalent,
     Input,
@@ -119,22 +120,50 @@ async def infer_equivalents(
         # Broad dictionary examples can reintroduce senses already ruled out above.
         context = {**context, "sources": [], "examples": []}
     suggestions, usage = await gateway.complete(settings, instruction, context)
-    for key in ("input_tokens", "output_tokens"):
-        first, second = selection_usage.get(key), usage.get(key)
-        usage[key] = first + second if isinstance(first, int) and isinstance(second, int) else None
-    if unresolved:
-        try:
-            rows = AGENTS["equivalents"].parse(suggestions)
-        except ValueError:
+    add_token_usage(usage, selection_usage)
+    try:
+        rows = [
+            row
+            for row in AGENTS["equivalents"].parse(suggestions)
+            if isinstance(row, Equivalent) and row.sense not in unresolved
+        ]
+    except ValueError:
+        return None, usage
+    existing_words = {row["sense"]: set(row.get("equivalent_words", [])) for row in senses}
+    review = {
+        index: {"index": index, "gloss": resolved[row.sense], "word": row.word}
+        for index, row in enumerate(rows)
+        if row.sense in resolved and row.word not in existing_words[row.sense]
+    }
+    if review:
+        verdict, review_usage = await gateway.complete(
+            settings,
+            EQUIVALENT_REVIEW_TASK,
+            {
+                "headword": context["headword"],
+                "medium": context["medium"],
+                "items": list(review.values()),
+            },
+        )
+        add_token_usage(usage, review_usage)
+        accepted = (
+            verdict.get("accepted")
+            if isinstance(verdict, dict) and set(verdict) == {"accepted"}
+            else None
+        )
+        if not isinstance(accepted, list) or any(
+            type(index) is not int or index not in review for index in accepted
+        ):
             return None, usage
-        suggestions = {
-            "items": [
-                row.model_dump()
-                for row in rows
-                if isinstance(row, Equivalent) and row.sense not in unresolved
-            ]
-        }
-    return suggestions, usage
+        approved = set(accepted)
+        rows = [row for index, row in enumerate(rows) if index not in review or index in approved]
+    return {"items": [row.model_dump() for row in rows]}, usage
+
+
+def add_token_usage(total: dict[str, Any], usage: dict[str, Any]) -> None:
+    for key in ("input_tokens", "output_tokens"):
+        first, second = total.get(key), usage.get(key)
+        total[key] = first + second if isinstance(first, int) and isinstance(second, int) else None
 
 
 async def lookup(
