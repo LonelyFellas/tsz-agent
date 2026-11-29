@@ -87,27 +87,26 @@ async def infer_equivalents(
     resolved: dict[int, str] = {}
     selection_usage: dict[str, Any] | None = None
     if missing:
+        selection_context = {
+            key: context[key]
+            for key in ("headword", "target", "existing_senses", "examples", "sources")
+        }
         selected, selection_usage = await gateway.complete(
-            settings,
-            EQUIVALENT_SENSE_TASK,
-            {
-                key: context[key]
-                for key in ("headword", "target", "existing_senses", "examples", "sources")
-            },
+            settings, EQUIVALENT_SENSE_TASK, selection_context
         )
-        if not isinstance(selected, dict) or set(selected) != {"items"}:
+        selection = parse_selected_equivalent_senses(selected, missing)
+        if selection is None:
+            selected, retry_usage = await gateway.complete(
+                settings,
+                EQUIVALENT_SENSE_TASK + ' 仅返回符合约定的 JSON，例如 {"items":[]}。',
+                selection_context,
+            )
+            add_token_usage(selection_usage, retry_usage)
+            selection_usage["sense_selection_attempts"] = 2
+            selection = parse_selected_equivalent_senses(selected, missing)
+        if selection is None:
             return None, {**selection_usage, "failure_code": "sense_selection_invalid"}
-        items = selected["items"]
-        if not isinstance(items, list) or len(items) > len(missing):
-            return None, {**selection_usage, "failure_code": "sense_selection_invalid"}
-        for item in items:
-            try:
-                chosen = SelectedEquivalentSense.model_validate(item)
-            except ValueError:
-                return None, {**selection_usage, "failure_code": "sense_selection_invalid"}
-            if chosen.sense not in missing or chosen.sense in resolved:
-                return None, {**selection_usage, "failure_code": "sense_selection_invalid"}
-            resolved[chosen.sense] = chosen.gloss
+        resolved = selection
     unresolved = missing - resolved.keys()
     if selection_usage is not None and len(unresolved) == len(senses):
         return {"items": []}, selection_usage
@@ -122,6 +121,8 @@ async def infer_equivalents(
     suggestions, usage = await gateway.complete(settings, instruction, context)
     if selection_usage is not None:
         add_token_usage(usage, selection_usage)
+        if "sense_selection_attempts" in selection_usage:
+            usage["sense_selection_attempts"] = selection_usage["sense_selection_attempts"]
     try:
         rows = [
             row
@@ -219,6 +220,24 @@ async def infer_equivalents(
                     suggestion.commonness = None
         rows = [row for index, row in enumerate(rows) if index not in review or index in approved]
     return {"items": [row.model_dump() for row in rows]}, usage
+
+
+def parse_selected_equivalent_senses(selected: object, missing: set[int]) -> dict[int, str] | None:
+    if not isinstance(selected, dict) or set(selected) != {"items"}:
+        return None
+    items = selected["items"]
+    if not isinstance(items, list) or len(items) > len(missing):
+        return None
+    resolved: dict[int, str] = {}
+    for item in items:
+        try:
+            chosen = SelectedEquivalentSense.model_validate(item)
+        except ValueError:
+            return None
+        if chosen.sense not in missing or chosen.sense in resolved:
+            return None
+        resolved[chosen.sense] = chosen.gloss
+    return resolved
 
 
 def review_index_list(value: object, allowed: Any) -> list[int] | None:
