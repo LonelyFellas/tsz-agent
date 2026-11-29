@@ -107,7 +107,11 @@ def candidate_context(
     }
     if section == "equivalents":
         versions["sense_selection_rules"] = digest(
-            {"task": EQUIVALENT_SENSE_TASK, "review": EQUIVALENT_REVIEW_TASK}
+            {
+                "task": EQUIVALENT_SENSE_TASK,
+                "review": EQUIVALENT_REVIEW_TASK,
+                "adjective_variant_dedupe": 1,
+            }
         )
     if sections == ["senses", "dialect"]:
         dialect = AGENTS["dialect"]

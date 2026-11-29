@@ -504,6 +504,38 @@ def retain_grammar_sub_pos(row: Grammar, scope: Scope) -> None:
             row.sub_pos = None
 
 
+def adjective_variant_key(word: str) -> str:
+    return normalize("NFKC", word).strip().lower().removesuffix("的")
+
+
+def dedupe_adjective_equivalents(
+    rows: list[Equivalent], senses: list[SenseContext], medium: str
+) -> list[Equivalent]:
+    adjectives = {"adjective", "phrase_adjectival_constituent"}
+    seen: dict[int, set[str]] = {}
+    existing: dict[int, set[str]] = {}
+    for index, sense in enumerate(senses):
+        if sense.pos in adjectives:
+            words = sense.equivalent_words
+            if medium == "zh-Hans":
+                words = [SIMPLIFIED_TRANSLATION.convert(word) for word in words]
+            existing[index] = {normalize("NFKC", word).strip().lower() for word in words}
+            seen[index] = {adjective_variant_key(word) for word in words}
+    kept = []
+    for row in rows:
+        if row.sense in seen:
+            key = adjective_variant_key(row.word)
+            if (
+                key
+                and key in seen[row.sense]
+                and normalize("NFKC", row.word).strip().lower() not in existing[row.sense]
+            ):
+                continue
+            seen[row.sense].add(key)
+        kept.append(row)
+    return kept
+
+
 def validate_rows(
     section: Section,
     raw: object,
@@ -590,7 +622,10 @@ def validate_rows(
                     -(row.suggestion.commonness or 0) if row.suggestion else 0,
                 )
             )
-        return [row.model_dump() for row in equivalents]
+        return [
+            row.model_dump()
+            for row in dedupe_adjective_equivalents(equivalents, senses, scope.medium)
+        ]
     return accepted
 
 
