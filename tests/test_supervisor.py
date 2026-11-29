@@ -52,6 +52,49 @@ def request(sections):
     )
 
 
+@pytest.mark.parametrize("configured,limit", [(None, 12), ("50", 50)])
+async def test_lexicon_run_admission_uses_configured_rolling_limit(
+    store, settings, monkeypatch, configured, limit
+):
+    if configured is None:
+        monkeypatch.delenv("TSZ_AGENT_SUPERVISOR_RUN_LIMIT", raising=False)
+    else:
+        monkeypatch.setenv("TSZ_AGENT_SUPERVISOR_RUN_LIMIT", configured)
+    settings = type(settings)(
+        _env_file=None,
+        database_url=settings.database_url,
+        api_token=settings.api_token,
+        tsz_base_url=settings.tsz_base_url,
+        tsz_service_token=settings.tsz_service_token,
+    )
+    body = request(["equivalents"])
+    body.scope.senses = [SenseContext(pos="noun", gloss="the next day")]
+    body.materials = [Material(source="有道", locator="", excerpt="", status="not_configured")]
+    calls = 0
+
+    async def infer(*args):
+        nonlocal calls
+        calls += 1
+        return {"items": [{"sense": 0, "word": "明天"}]}, {}
+
+    monkeypatch.setattr(runtime, "infer", infer)
+    first = body.scope.run_id
+    for _ in range(limit):
+        assert (await runtime.advance(store, settings, body)).done
+        body.scope.run_id = uuid4()
+    with pytest.raises(runtime.runtime.AdmissionLimit):
+        await runtime.advance(store, settings, body)
+    assert calls == limit
+    async with store.sessions.begin() as db:
+        await db.execute(
+            update(SupervisorRun)
+            .where(SupervisorRun.id == first)
+            .values(created=datetime.now(UTC) - timedelta(minutes=11))
+        )
+    assert (await runtime.advance(store, settings, body)).done
+    assert calls == limit + 1
+
+
 def test_equivalents_keep_distinct_words_in_order_per_sense():
     scope = request(["equivalents"]).scope
     scope.headword = "cheap"
