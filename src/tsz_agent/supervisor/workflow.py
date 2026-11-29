@@ -96,17 +96,17 @@ async def infer_equivalents(
             },
         )
         if not isinstance(selected, dict) or set(selected) != {"items"}:
-            return None, selection_usage
+            return None, {**selection_usage, "failure_code": "sense_selection_invalid"}
         items = selected["items"]
         if not isinstance(items, list) or len(items) > len(missing):
-            return None, selection_usage
+            return None, {**selection_usage, "failure_code": "sense_selection_invalid"}
         for item in items:
             try:
                 chosen = SelectedEquivalentSense.model_validate(item)
             except ValueError:
-                return None, selection_usage
+                return None, {**selection_usage, "failure_code": "sense_selection_invalid"}
             if chosen.sense not in missing or chosen.sense in resolved:
-                return None, selection_usage
+                return None, {**selection_usage, "failure_code": "sense_selection_invalid"}
             resolved[chosen.sense] = chosen.gloss
     unresolved = missing - resolved.keys()
     if selection_usage is not None and len(unresolved) == len(senses):
@@ -129,7 +129,7 @@ async def infer_equivalents(
             if isinstance(row, Equivalent) and row.sense not in unresolved
         ]
     except ValueError:
-        return None, usage
+        return None, {**usage, "failure_code": "equivalent_rows_invalid"}
     slang_register_ids = {
         option["id"]
         for option in context.get("equivalent_catalog", {}).get("registers", [])
@@ -187,7 +187,7 @@ async def infer_equivalents(
             if accepted is not None:
                 break
         if accepted is None or not isinstance(verdict, dict):
-            return None, usage
+            return None, {**usage, "failure_code": "review_verdict_invalid"}
         approved = set(accepted)
         slang = verdict.get("slang", [])
         if not isinstance(slang, list) or any(
@@ -354,7 +354,12 @@ async def advance(
                 pending.state, pending.error = "failed", "missing_examples"
             else:
                 raw, receipt = await infer(settings, scope, section, view)
-                rows = validate_rows(section, raw, scope, view.proposals, view.sources)
+                try:
+                    rows = validate_rows(section, raw, scope, view.proposals, view.sources)
+                except ValueError:
+                    if section == "equivalents":
+                        receipt.setdefault("failure_code", "equivalent_final_validation_invalid")
+                    raise
                 if section == "dialect":
                     for row in rows:
                         marker = (

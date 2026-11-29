@@ -95,6 +95,62 @@ async def test_lexicon_run_admission_uses_configured_rolling_limit(
     assert calls == limit + 1
 
 
+@pytest.mark.parametrize(
+    "stage,expected_calls,code",
+    [
+        ("sense", 1, "sense_selection_invalid"),
+        ("rows", 2, "equivalent_rows_invalid"),
+        ("review", 4, "review_verdict_invalid"),
+        ("final", 2, "equivalent_final_validation_invalid"),
+        ("empty", 1, None),
+    ],
+)
+async def test_equivalent_failure_code_only_in_internal_receipt(
+    store, settings, monkeypatch, stage, expected_calls, code
+):
+    body = request(["equivalents"])
+    body.scope.headword = "cheap"
+    body.scope.senses = [SenseContext(pos="adjective", gloss="")]
+    body.materials = [Material(source="有道", locator="", excerpt="", status="not_configured")]
+    marker = "private model output not saved"
+    outcomes = {
+        "sense": [{"not_items": marker}],
+        "rows": [{"items": [{"sense": 0, "gloss": "costing little"}]}, {"not_items": marker}],
+        "review": [
+            {"items": [{"sense": 0, "gloss": "costing little"}]},
+            {"items": [{"sense": 0, "word": "便宜"}]},
+            {"accepted": [marker]},
+            {"accepted": [marker]},
+        ],
+        "final": [
+            {"items": [{"sense": 0, "gloss": "costing little"}]},
+            {"items": [{"sense": 1, "word": marker}]},
+        ],
+        "empty": [{"items": []}],
+    }[stage]
+    calls = 0
+
+    async def complete(*args):
+        nonlocal calls
+        result = outcomes[calls]
+        calls += 1
+        return result, {"model": "deepseek-flash", "input_tokens": 10, "output_tokens": 5}
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    view = await runtime.advance(store, settings, body)
+    assert view.done
+    assert view.steps[0].error == ("invalid_output" if code else "")
+    assert not view.proposals.equivalents
+    assert "failure_code" not in view.model_dump_json()
+    assert calls == expected_calls
+    async with store.sessions() as db:
+        run = await db.get(SupervisorRun, view.run_id)
+        assert run is not None
+        assert marker not in str(run.receipts) and marker not in str(run.view)
+        assert run.receipts["equivalents"].get("failure_code") == code
+        assert run.receipts["equivalents"]["input_tokens"] == expected_calls * 10
+
+
 def test_equivalents_keep_distinct_words_in_order_per_sense():
     scope = request(["equivalents"]).scope
     scope.headword = "cheap"
@@ -257,7 +313,7 @@ async def test_blank_equivalent_senses_are_resolved_and_reviewed(settings, monke
         expected.append({"sense": 1, "word": "报名"})
     assert raw == ({"items": expected} if verdict != {"accepted": ["2"]} else None)
     assert usage == (
-        {"input_tokens": 44, "output_tokens": 17}
+        {"input_tokens": 44, "output_tokens": 17, "failure_code": "review_verdict_invalid"}
         if verdict == {"accepted": ["2"]}
         else {"input_tokens": 37, "output_tokens": 15}
     )
