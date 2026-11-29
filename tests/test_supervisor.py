@@ -110,7 +110,8 @@ def test_equivalents_check_simplified_before_deduplication(medium, expected):
     ] == expected
 
 
-async def test_blank_equivalent_senses_are_resolved_before_translation(settings, monkeypatch):
+@pytest.mark.parametrize("verdict", [{"accepted": [2]}, {"accepted": ["2"]}, {"accepted": []}])
+async def test_blank_equivalent_senses_are_resolved_and_reviewed(settings, monkeypatch, verdict):
     calls = []
 
     async def complete(settings, instruction, context):
@@ -120,17 +121,24 @@ async def test_blank_equivalent_senses_are_resolved_before_translation(settings,
                 "input_tokens": 10,
                 "output_tokens": 5,
             }
-        return {"items": [{"sense": 1, "word": "报名"}, {"sense": "2", "word": "签约参加"}]}, {
-            "input_tokens": 20,
-            "output_tokens": 8,
-        }
+        if len(calls) == 2:
+            return {
+                "items": [
+                    {"sense": 0, "word": "注册"},
+                    {"sense": 1, "word": "报名参加"},
+                    {"sense": 1, "word": "报名"},
+                    {"sense": 1, "word": "注册"},
+                    {"sense": "2", "word": "签约参加"},
+                ]
+            }, {"input_tokens": 20, "output_tokens": 8}
+        return verdict, {"input_tokens": 7, "output_tokens": 2}
 
     monkeypatch.setattr(runtime.gateway, "complete", complete)
     scope = request(["equivalents"]).scope
     scope.headword = "sign up"
     scope.senses = [
         SenseContext(pos="verb", gloss="创建账号"),
-        SenseContext(pos="verb", gloss=""),
+        SenseContext(pos="verb", gloss="", equivalent_words=["报名参加"]),
         SenseContext(pos="verb", gloss=""),
     ]
     view = View(
@@ -147,11 +155,20 @@ async def test_blank_equivalent_senses_are_resolved_before_translation(settings,
     assert calls[0]["sources"]
     assert calls[1]["existing_senses"] == [
         {"sense": 0, "pos": "verb", "gloss": "创建账号"},
-        {"sense": 1, "pos": "verb", "gloss": "to put your name down for an activity"},
+        {
+            "sense": 1,
+            "pos": "verb",
+            "gloss": "to put your name down for an activity",
+            "equivalent_words": ["报名参加"],
+        },
     ]
     assert not calls[1]["sources"]
-    assert raw == {"items": [{"sense": 1, "word": "报名"}]}
-    assert usage == {"input_tokens": 30, "output_tokens": 13}
+    assert [(row["index"], row["word"]) for row in calls[2]["items"]] == [(2, "报名"), (3, "注册")]
+    expected = [{"sense": 0, "word": "注册"}, {"sense": 1, "word": "报名参加"}]
+    if verdict == {"accepted": [2]}:
+        expected.append({"sense": 1, "word": "报名"})
+    assert raw == ({"items": expected} if verdict != {"accepted": ["2"]} else None)
+    assert usage == {"input_tokens": 37, "output_tokens": 15}
     assert scope.senses[1].gloss == ""
 
 

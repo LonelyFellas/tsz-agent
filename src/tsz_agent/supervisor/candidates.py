@@ -16,6 +16,7 @@ from tsz_agent.storage import Base, digest
 from . import dictionary_materials, gateway
 from .lexicon import (
     AGENTS,
+    EQUIVALENT_REVIEW_TASK,
     EQUIVALENT_SENSE_TASK,
     Input,
     Material,
@@ -105,7 +106,9 @@ def candidate_context(
         "merriam_webster_api": bool(settings.merriam_webster_api_key),
     }
     if section == "equivalents":
-        versions["sense_selection_rules"] = digest({"task": EQUIVALENT_SENSE_TASK})
+        versions["sense_selection_rules"] = digest(
+            {"task": EQUIVALENT_SENSE_TASK, "review": EQUIVALENT_REVIEW_TASK}
+        )
     if sections == ["senses", "dialect"]:
         dialect = AGENTS["dialect"]
         versions["dialect_rules"] = digest(
