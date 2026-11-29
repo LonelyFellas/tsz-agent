@@ -48,12 +48,25 @@ class Strict(BaseModel):
 class SenseContext(Strict):
     pos: Name
     gloss: Annotated[str, Field(max_length=500)]
+    equivalent_words: list[Headword] = Field(
+        default_factory=list, max_length=24, exclude_if=lambda words: not words
+    )
 
 
 class GrammarSubPosOption(Strict):
     code: Name
     name_zh: Name
     name_en: Name
+
+
+class EquivalentOption(Strict):
+    id: Name
+    name: Name
+
+
+class EquivalentCatalog(Strict):
+    registers: list[EquivalentOption]
+    domains: list[EquivalentOption]
 
 
 class Scope(Strict):
@@ -71,6 +84,9 @@ class Scope(Strict):
     catalog: Annotated[dict[Name, list[Name]], Field(min_length=1, max_length=60)]
     grammar_sub_pos: Annotated[dict[Name, list[GrammarSubPosOption]], Field(max_length=60)] = Field(
         default_factory=dict, exclude_if=lambda options: not options
+    )
+    equivalent_catalog: EquivalentCatalog | None = Field(
+        default=None, exclude_if=lambda catalog: catalog is None
     )
     snapshot_id: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -120,8 +136,19 @@ class Definition(BySense):
     explanation: Text
 
 
+class EquivalentSuggestion(Strict):
+    commonness: Annotated[float, Field(ge=0.1, le=99.9, multiple_of=0.1)] | None = Field(
+        default=None, exclude_if=lambda score: score is None
+    )
+    registers: list[EquivalentOption] = Field(default_factory=list, max_length=12)
+    domains: list[EquivalentOption] = Field(default_factory=list, max_length=12)
+
+
 class Equivalent(BySense):
-    word: Name
+    word: Headword
+    suggestion: EquivalentSuggestion | None = Field(
+        default=None, exclude_if=lambda suggestion: suggestion is None
+    )
 
 
 class Relation(BySense):
@@ -261,7 +288,23 @@ AGENTS: dict[Section, SectionAgent] = {
         Definition, "为各词义原创简洁英文定义及媒介语解释，两者表达同一含义。" + SCOPED_SENSE_RULE
     ),
     "equivalents": SectionAgent(
-        Equivalent, "按具体词义提供自然、常用的媒介语译词。" + SCOPED_SENSE_RULE
+        Equivalent,
+        "为每个指定词义列出能直接用于翻译的自然、常用词语，使用 medium 指定的简体或繁体中文。"
+        "有多个贴切译法时，通常给 2–4 个，最通用的排在前面。只有一个合适时就给一个。"
+        "每行 word 只填一个词或短语，沿用同一 sense 索引逐条提供。"
+        "若输入有 equivalent_catalog，优先为 existing_senses 的 equivalent_words 逐条给建议，"
+        "保留原始译词文字。整批最多 24 条，优先覆盖已有译词，有剩余额度再补新译词。"
+        "建议填 suggestion：commonness 是独立的通用常见度估计，"
+        "范围 0.1 到 99.9，最多一位小数，排序时不能把它当成置信度或百分比。"
+        "registers 和 domains 只从 equivalent_catalog 对应目录复制 id 与 name，允许多选。"
+        "通用用途不强行归入某行业；目录为空或无适用项时相应数组留空，证据不足时可省略分值。"
+        "没有 equivalent_catalog 时省略 suggestion。"
+        "去掉重复译法、完整释义、例句及生硬或罕见的同义词。"
+        "gloss 为空时，用该词义的 pos 和参考资料确定一个义项。"
+        "若只有一个空白词义且没有更明确的线索，可按该词性的最常见义项给候选；"
+        "若有多个空白词义且无法判断各自对应的义项，省略无法定位的词义。"
+        "例如 cheap 在『价格低』义下可依次给『便宜』『低价』『廉价』，"
+        "『小气』『劣质』属于其他义项。" + SCOPED_SENSE_RULE,
     ),
     "relations": SectionAgent(
         Relation,
@@ -349,6 +392,18 @@ def relation_rows(
     return accepted
 
 
+def retain_equivalent_suggestion(row: Equivalent, catalog: EquivalentCatalog | None) -> None:
+    if catalog is None:
+        row.suggestion = None
+    elif row.suggestion is not None:
+        for field in ("registers", "domains"):
+            options = {option.id: option for option in getattr(catalog, field)}
+            selected = dict.fromkeys(option.id for option in getattr(row.suggestion, field))
+            setattr(row.suggestion, field, [options[id_] for id_ in selected if id_ in options])
+        if not (row.suggestion.commonness or row.suggestion.registers or row.suggestion.domains):
+            row.suggestion = None
+
+
 def retain_grammar_sub_pos(row: Grammar, scope: Scope) -> None:
     if row.sub_pos is None:
         return
@@ -389,11 +444,18 @@ def validate_rows(
     ]
     accepted = []
     seen_positions = set()
+    seen_equivalents: set[tuple[int, str]] = set()
     for row in rows:
         if isinstance(row, (Sense, Grammar)) and row.pos not in entry_pos:
             raise ValueError("missing_form_pos")
         if isinstance(row, BySense) and row.sense >= len(senses):
             raise ValueError("unknown_sense")
+        if isinstance(row, Equivalent):
+            key = (row.sense, normalize("NFKC", row.word).strip().lower())
+            if key in seen_equivalents:
+                continue
+            seen_equivalents.add(key)
+            retain_equivalent_suggestion(row, scope.equivalent_catalog)
         if isinstance(row, Translation) and row.example >= len(scope.examples) + len(
             result.examples
         ):

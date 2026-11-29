@@ -65,6 +65,8 @@ async def infer(
             pos: [option.model_dump() for option in scope.grammar_sub_pos.get(pos, [])]
             for pos in entry_pos
         }
+    elif section == "equivalents" and scope.equivalent_catalog is not None:
+        context["equivalent_catalog"] = scope.equivalent_catalog.model_dump()
     elif section == "relations":
         context["forms"] = [form.model_dump() for form in view.proposals.forms]
     return await gateway.complete(settings, instruction, context)

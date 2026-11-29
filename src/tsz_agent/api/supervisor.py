@@ -35,6 +35,7 @@ def build_router(settings: Settings, store: Store) -> APIRouter:
             "generation": active,
             "generation_candidates": active,
             "grammar_sub_pos": active,
+            "equivalent_suggestions": active,
             "section_generation_candidates": active,
             "dictionary_refresh": active,
         }
@@ -72,6 +73,8 @@ def build_router(settings: Settings, store: Store) -> APIRouter:
             # A replay can return a completed run generated before the current rules.
             for row in view.proposals.grammar:
                 lexicon.retain_grammar_sub_pos(row, body.scope)
+            for equivalent in view.proposals.equivalents:
+                lexicon.retain_equivalent_suggestion(equivalent, body.scope.equivalent_catalog)
             return view
         except AdmissionLimit as exc:
             raise Problem(429, "run_limit") from exc
