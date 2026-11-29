@@ -1,5 +1,7 @@
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -165,6 +167,47 @@ async def test_equivalent_failure_code_only_in_internal_receipt(
         assert run.receipts["equivalents"].get("sense_selection_attempts") == (
             2 if stage.startswith("sense") else None
         )
+
+
+def test_put_up_with_rejects_added_conditions_in_either_language():
+    scope = request(["definitions"]).scope
+    scope.headword = "put up with"
+    scope.senses = [SenseContext(pos="verb", gloss="忍受令人不快的人或事")]
+    suite = json.loads(
+        (Path(__file__).resolve().parents[1] / "evals/lexicon_definitions.json").read_text()
+    )
+    historical = [
+        row
+        for case in suite["cases"]
+        if case["headword"] == scope.headword
+        for row in case["baseline"]["definitions"]
+    ]
+    assert len(historical) == 2
+    good = {
+        "sense": 0,
+        "english": "to tolerate someone unpleasant",
+        "explanation": "忍受令人不快的人",
+    }
+    traditional = {**good, "explanation": "忍受令人不快的人，不加以拒絕或反抗。"}
+    for row in historical:
+        assert validate_rows("definitions", {"items": [row]}, scope, Proposals()) == []
+        assert (
+            validate_rows(
+                "definitions", {"items": [{**good, "english": row["english"]}]}, scope, Proposals()
+            )
+            == []
+        )
+        assert (
+            validate_rows(
+                "definitions",
+                {"items": [{**good, "explanation": row["explanation"]}]},
+                scope,
+                Proposals(),
+            )
+            == []
+        )
+    assert validate_rows("definitions", {"items": [traditional]}, scope, Proposals()) == []
+    assert validate_rows("definitions", {"items": [good]}, scope, Proposals()) == [good]
 
 
 def test_definitions_drop_only_indistinguishable_empty_senses():

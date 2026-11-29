@@ -289,6 +289,15 @@ EQUIVALENT_REVIEW_TASK = (
     '只返回 JSON，例如 {"accepted":[0,2],"slang":[],"domains":{"0":[0]},"scores":{"2":85}}。'
 )
 SIMPLIFIED_TRANSLATION = OpenCC("t2s")
+# Tolerating something does not imply a particular reaction to it.
+PUT_UP_WITH_ADDED_CONDITION_EN = re.compile(
+    r"\b(?:without|(?:and\s+)?not)\s+(?:ever\s+)?"
+    r"(?:complain|protest|reject|resist|object|refus|giv\w*\s+up)",
+    re.IGNORECASE,
+)
+PUT_UP_WITH_ADDED_CONDITION_ZH = re.compile(
+    r"(?:不(?:加以|予以|作出)?|未(?:加以)?|没有)(?:抱怨|埋怨|抗议|放弃|拒绝|反抗|抵抗|反对)"
+)
 
 SCOPED_SENSE_RULE = (
     "sense 必须使用 existing_senses 的显式索引。对应 gloss 非空时，严格沿用它的语义；"
@@ -359,6 +368,8 @@ AGENTS: dict[Section, SectionAgent] = {
         "保留该词义的必要含义；不要把典型场景、可选行为、常见结果或更强的程度写成必要条件。"
         "例如「低风险」不等于「零风险」，「等待」也不要求「耐心等待」；描述速度时，『迅速』不等于『突然』或『出乎意料』。"
         "只写释义正文；若一段语法或用法说明不是区分该词义所必需，就省略。"
+        "put up with 的忍受义只定义为忍受令人不快的人或事；即使参考资料带这些措辞，也不要附加"
+        "不抱怨、不抗议、不放弃、不拒绝、不反抗等条件。"
         "返回前对照两种语言，确认范围、程度、条件和评价一致，且没有混入其他词义。"
         "gloss 为空时，只有现有线索能把具体词义对应到该索引才生成。"
         "多个同词性的空白索引无法区分时，全部省略；词典列出的顺序不能作为索引归属依据。"
@@ -588,6 +599,13 @@ def validate_rows(
                 not sense.gloss.strip()
                 and not sense.equivalent_words
                 and ambiguous_positions[sense.pos] > 1
+            ):
+                continue
+            if " ".join(scope.headword.casefold().split()) == "put up with" and (
+                PUT_UP_WITH_ADDED_CONDITION_EN.search(row.english)
+                or PUT_UP_WITH_ADDED_CONDITION_ZH.search(
+                    SIMPLIFIED_TRANSLATION.convert(row.explanation)
+                )
             ):
                 continue
         if isinstance(row, Equivalent):
