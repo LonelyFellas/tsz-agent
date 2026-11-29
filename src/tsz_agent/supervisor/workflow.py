@@ -83,33 +83,32 @@ async def infer_equivalents(
 ) -> tuple[object, dict[str, Any]]:
     senses = context["existing_senses"]
     missing = {row["sense"] for row in senses if not row["gloss"].strip()}
-    if not missing:
-        return await gateway.complete(settings, instruction, context)
-
-    selected, selection_usage = await gateway.complete(
-        settings,
-        EQUIVALENT_SENSE_TASK,
-        {
-            key: context[key]
-            for key in ("headword", "target", "existing_senses", "examples", "sources")
-        },
-    )
-    if not isinstance(selected, dict) or set(selected) != {"items"}:
-        return None, selection_usage
-    items = selected["items"]
-    if not isinstance(items, list) or len(items) > len(missing):
-        return None, selection_usage
     resolved: dict[int, str] = {}
-    for item in items:
-        try:
-            chosen = SelectedEquivalentSense.model_validate(item)
-        except ValueError:
+    selection_usage: dict[str, Any] | None = None
+    if missing:
+        selected, selection_usage = await gateway.complete(
+            settings,
+            EQUIVALENT_SENSE_TASK,
+            {
+                key: context[key]
+                for key in ("headword", "target", "existing_senses", "examples", "sources")
+            },
+        )
+        if not isinstance(selected, dict) or set(selected) != {"items"}:
             return None, selection_usage
-        if chosen.sense not in missing or chosen.sense in resolved:
+        items = selected["items"]
+        if not isinstance(items, list) or len(items) > len(missing):
             return None, selection_usage
-        resolved[chosen.sense] = chosen.gloss
+        for item in items:
+            try:
+                chosen = SelectedEquivalentSense.model_validate(item)
+            except ValueError:
+                return None, selection_usage
+            if chosen.sense not in missing or chosen.sense in resolved:
+                return None, selection_usage
+            resolved[chosen.sense] = chosen.gloss
     unresolved = missing - resolved.keys()
-    if len(unresolved) == len(senses):
+    if selection_usage is not None and len(unresolved) == len(senses):
         return {"items": []}, selection_usage
     context["existing_senses"] = [
         {**row, "gloss": resolved.get(row["sense"], row["gloss"])}
@@ -120,7 +119,8 @@ async def infer_equivalents(
         # Broad dictionary examples can reintroduce senses already ruled out above.
         context = {**context, "sources": [], "examples": []}
     suggestions, usage = await gateway.complete(settings, instruction, context)
-    add_token_usage(usage, selection_usage)
+    if selection_usage is not None:
+        add_token_usage(usage, selection_usage)
     try:
         rows = [
             row
@@ -134,13 +134,13 @@ async def infer_equivalents(
         for option in context.get("equivalent_catalog", {}).get("registers", [])
         if option["name"].casefold() in {"俚语", "俚語", "slang"}
     }
-    parts_of_speech = {row["sense"]: row["pos"] for row in senses}
+    review_senses = {row["sense"]: row for row in context["existing_senses"]}
     existing_words = {row["sense"]: set(row.get("equivalent_words", [])) for row in senses}
     review = {
         index: {
             "index": index,
-            "pos": parts_of_speech[row.sense],
-            "gloss": resolved[row.sense],
+            "pos": review_senses[row.sense]["pos"],
+            "gloss": review_senses[row.sense]["gloss"],
             "word": row.word,
             "has_slang": bool(
                 row.suggestion
@@ -148,7 +148,7 @@ async def infer_equivalents(
             ),
         }
         for index, row in enumerate(rows)
-        if row.sense in resolved and row.word not in existing_words[row.sense]
+        if row.sense in review_senses and row.word not in existing_words[row.sense]
     }
     if review:
         verdict, review_usage = await gateway.complete(

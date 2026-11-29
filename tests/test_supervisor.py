@@ -110,7 +110,7 @@ def test_equivalents_check_simplified_before_deduplication(medium, expected):
     ] == expected
 
 
-@pytest.mark.parametrize("verdict", [{"accepted": [2]}, {"accepted": ["2"]}, {"accepted": []}])
+@pytest.mark.parametrize("verdict", [{"accepted": [0, 2]}, {"accepted": ["2"]}, {"accepted": []}])
 async def test_blank_equivalent_senses_are_resolved_and_reviewed(settings, monkeypatch, verdict):
     calls = []
 
@@ -163,9 +163,14 @@ async def test_blank_equivalent_senses_are_resolved_and_reviewed(settings, monke
         },
     ]
     assert not calls[1]["sources"]
-    assert [(row["index"], row["word"]) for row in calls[2]["items"]] == [(2, "报名"), (3, "注册")]
-    expected = [{"sense": 0, "word": "注册"}, {"sense": 1, "word": "报名参加"}]
-    if verdict == {"accepted": [2]}:
+    assert [(row["index"], row["word"]) for row in calls[2]["items"]] == [
+        (0, "注册"),
+        (2, "报名"),
+        (3, "注册"),
+    ]
+    expected = [{"sense": 1, "word": "报名参加"}]
+    if verdict == {"accepted": [0, 2]}:
+        expected.insert(0, {"sense": 0, "word": "注册"})
         expected.append({"sense": 1, "word": "报名"})
     assert raw == ({"items": expected} if verdict != {"accepted": ["2"]} else None)
     assert usage == {"input_tokens": 37, "output_tokens": 15}
@@ -239,6 +244,66 @@ async def test_adverb_equivalent_review_can_keep_word_but_remove_slang(
             {"id": "spoken", "name": "口语"},
         ],
     }
+
+
+@pytest.mark.parametrize("with_new_candidate", [False, True])
+async def test_defined_equivalent_reviews_only_new_words(settings, monkeypatch, with_new_candidate):
+    calls = []
+    existing = {
+        "sense": 0,
+        "word": "发票",
+        "suggestion": {"commonness": 95, "registers": [], "domains": []},
+    }
+
+    async def complete(settings, instruction, context):
+        calls.append(context)
+        if len(calls) == 1:
+            items = [existing]
+            if with_new_candidate:
+                items += [{"sense": 0, "word": "付款账单"}, {"sense": 0, "word": "收据"}]
+            return {"items": items}, {"input_tokens": 20, "output_tokens": 8}
+        assert context["items"] == [
+            {
+                "index": 1,
+                "pos": "noun",
+                "gloss": "a bill for payment",
+                "word": "付款账单",
+                "has_slang": False,
+            },
+            {
+                "index": 2,
+                "pos": "noun",
+                "gloss": "a bill for payment",
+                "word": "收据",
+                "has_slang": False,
+            },
+        ]
+        return {"accepted": [1], "slang": []}, {"input_tokens": 7, "output_tokens": 2}
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    scope = request(["equivalents"]).scope
+    scope.headword = "invoice"
+    scope.senses = [SenseContext(pos="noun", gloss="a bill for payment", equivalent_words=["发票"])]
+    view = View(
+        run_id=scope.run_id,
+        base_revision=scope.base_revision,
+        snapshot_id=scope.snapshot_id,
+        done=False,
+        steps=[Step(section="equivalents", state="pending")],
+        proposals=Proposals(),
+        sources=[],
+    )
+    raw, usage = await runtime.infer(settings, scope, "equivalents", view)
+    expected = [existing]
+    if with_new_candidate:
+        expected.append({"sense": 0, "word": "付款账单"})
+    assert raw == {"items": expected}
+    assert len(calls) == (2 if with_new_candidate else 1)
+    assert usage == (
+        {"input_tokens": 27, "output_tokens": 10}
+        if with_new_candidate
+        else {"input_tokens": 20, "output_tokens": 8}
+    )
 
 
 def test_equivalent_suggestions_only_use_the_authoritative_catalog():
