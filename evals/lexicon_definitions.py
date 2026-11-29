@@ -70,6 +70,7 @@ async def evaluate(live: bool, case_ids: list[str]) -> None:
                     "id": case["id"],
                     "mode": "live" if live else "baseline",
                     "sources": sources,
+                    "baseline_agent_sha": baseline.get("agent_sha", suite["baseline_agent_sha"]),
                     "missing_indexes": sorted((expected - actual).elements()),
                     "unexpected_indexes": sorted((actual - expected).elements()),
                     "definitions": definitions,
@@ -83,7 +84,9 @@ async def evaluate(live: bool, case_ids: list[str]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="allow up to five DeepSeek calls")
+    parser.add_argument(
+        "--live", action="store_true", help="allow one DeepSeek call per selected case"
+    )
     parser.add_argument("--case", action="append", default=[], help="evaluate only this case ID")
     args = parser.parse_args()
     asyncio.run(evaluate(args.live, args.case))
