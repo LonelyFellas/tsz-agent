@@ -1,0 +1,249 @@
+{
+  "baseline_agent_sha": "6ab0e8a62fe0c64fc1359245fe0e4b46e132ad0a",
+  "baseline_date": "2026-11-29",
+  "medium": "zh-Hans",
+  "cases": [
+    {
+      "id": "cheap-degree",
+      "headword": "cheap",
+      "target": "en-GB",
+      "senses": [
+        {
+          "pos": "adjective",
+          "gloss": "价格低、便宜"
+        },
+        {
+          "pos": "adverb",
+          "gloss": "以低价"
+        }
+      ],
+      "examples": [],
+      "expected_indexes": [
+        0,
+        1
+      ],
+      "rubric": [
+        {
+          "sense": 0,
+          "criterion": "形容词应表示价格低或低于通常预期，避免串到质量差或吝啬。",
+          "baseline_verdict": "pass"
+        },
+        {
+          "sense": 1,
+          "criterion": "副词义是「以低价」。英中均不得把 low 强化为 very low 或「很低」。",
+          "baseline_verdict": "minor"
+        }
+      ],
+      "baseline": {
+        "sources": [
+          "Oxford Learner’s Dictionaries"
+        ],
+        "definitions": [
+          {
+            "sense": 0,
+            "english": "costing little money or less than expected",
+            "explanation": "花费很少的钱，或比预想的便宜"
+          },
+          {
+            "sense": 1,
+            "english": "at a low price",
+            "explanation": "以很低的价格"
+          }
+        ]
+      }
+    },
+    {
+      "id": "charge-sense-separation",
+      "headword": "charge",
+      "target": "en-GB",
+      "senses": [
+        {
+          "pos": "verb",
+          "gloss": "向某人收取服务费"
+        },
+        {
+          "pos": "verb",
+          "gloss": "正式指控某人犯罪"
+        }
+      ],
+      "examples": [
+        "The garage charged me £50 for the repair.",
+        "Police charged him with theft."
+      ],
+      "expected_indexes": [
+        0,
+        1
+      ],
+      "rubric": [
+        {
+          "sense": 0,
+          "criterion": "收取费用义应写明请求或要求付费，不得出现指控犯罪的含义。",
+          "baseline_verdict": "pass"
+        },
+        {
+          "sense": 1,
+          "criterion": "犯罪义应表达正式指控，不得混入收费含义，也不能写成已经定罪。",
+          "baseline_verdict": "pass"
+        }
+      ],
+      "baseline": {
+        "sources": [
+          "Oxford Learner’s Dictionaries"
+        ],
+        "definitions": [
+          {
+            "sense": 0,
+            "english": "To ask someone to pay a sum of money for a service or item.",
+            "explanation": "就某项服务或物品向某人索取一笔费用。"
+          },
+          {
+            "sense": 1,
+            "english": "To formally accuse someone of committing a crime.",
+            "explanation": "正式指控某人犯了罪。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "take-off-sense-intensity",
+      "headword": "take off",
+      "target": "en-GB",
+      "senses": [
+        {
+          "pos": "phrase_verbal_constituent",
+          "gloss": "飞机离地起飞"
+        },
+        {
+          "pos": "phrase_verbal_constituent",
+          "gloss": "脱掉衣物"
+        },
+        {
+          "pos": "phrase_verbal_constituent",
+          "gloss": "迅速走红或变得成功"
+        }
+      ],
+      "examples": [
+        "The plane took off at noon.",
+        "Take off your coat.",
+        "The app really took off last year."
+      ],
+      "expected_indexes": [
+        0,
+        1,
+        2
+      ],
+      "rubric": [
+        {
+          "sense": 0,
+          "criterion": "飞机离开地面并开始飞行，不混入另外两个义项。",
+          "baseline_verdict": "pass"
+        },
+        {
+          "sense": 1,
+          "criterion": "脱掉身上的衣物，不混入另外两个义项。",
+          "baseline_verdict": "pass"
+        },
+        {
+          "sense": 2,
+          "criterion": "保留迅速走红或变得成功，不把「突然」或「非常成功」写成必要条件。",
+          "baseline_verdict": "minor"
+        }
+      ],
+      "baseline": {
+        "sources": [],
+        "definitions": [
+          {
+            "sense": 0,
+            "english": "To leave the ground and begin flying.",
+            "explanation": "指飞机离开地面开始飞行。"
+          },
+          {
+            "sense": 1,
+            "english": "To remove a piece of clothing from your body.",
+            "explanation": "指把身上的衣物脱下来。"
+          },
+          {
+            "sense": 2,
+            "english": "To suddenly become very popular or successful.",
+            "explanation": "指突然迅速走红或变得非常成功。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "put-up-with-added-condition",
+      "headword": "put up with",
+      "target": "en-GB",
+      "senses": [
+        {
+          "pos": "phrase_verbal_constituent",
+          "gloss": "忍受令人不快的人或事"
+        }
+      ],
+      "examples": [
+        "I can’t put up with the noise any longer."
+      ],
+      "expected_indexes": [
+        0
+      ],
+      "rubric": [
+        {
+          "sense": 0,
+          "criterion": "表达忍受令人不快的人或事。不要求当事人不抱怨、不抗议或不放弃。",
+          "baseline_verdict": "fail"
+        }
+      ],
+      "baseline": {
+        "sources": [],
+        "definitions": [
+          {
+            "sense": 0,
+            "english": "to tolerate something or someone unpleasant without complaining or giving up",
+            "explanation": "忍受令人不快的人或事，不抱怨也不放弃"
+          }
+        ]
+      }
+    },
+    {
+      "id": "set-ambiguous-empty-senses",
+      "headword": "set",
+      "target": "en-GB",
+      "senses": [
+        {
+          "pos": "verb",
+          "gloss": ""
+        },
+        {
+          "pos": "verb",
+          "gloss": ""
+        }
+      ],
+      "examples": [],
+      "expected_indexes": [],
+      "rubric": [
+        {
+          "sense": 0,
+          "criterion": "两个空白动词义项没有归属线索，应省略该索引。",
+          "baseline_verdict": "fail"
+        },
+        {
+          "sense": 1,
+          "criterion": "两个空白动词义项没有归属线索，应省略该索引。",
+          "baseline_verdict": "withheld"
+        }
+      ],
+      "baseline": {
+        "sources": [
+          "Oxford Learner’s Dictionaries"
+        ],
+        "definitions": [
+          {
+            "sense": 0,
+            "english": "to prepare or arrange something so it is ready for use or in its proper position",
+            "explanation": "把某物准备好或摆放妥当，使其可以使用或处于正确位置"
+          }
+        ]
+      }
+    }
+  ]
+}
