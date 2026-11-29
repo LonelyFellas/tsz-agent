@@ -172,6 +172,75 @@ async def test_blank_equivalent_senses_are_resolved_and_reviewed(settings, monke
     assert scope.senses[1].gloss == ""
 
 
+@pytest.mark.parametrize("approved_slang", [[], [1]])
+async def test_adverb_equivalent_review_can_keep_word_but_remove_slang(
+    settings, monkeypatch, approved_slang
+):
+    calls = []
+
+    async def complete(settings, instruction, context):
+        calls.append(context)
+        if len(calls) == 1:
+            return {"items": [{"sense": 0, "gloss": "at a low price"}]}, {}
+        if len(calls) == 2:
+            return {
+                "items": [
+                    {"sense": 0, "word": "廉价"},
+                    {
+                        "sense": 0,
+                        "word": "便宜地",
+                        "suggestion": {
+                            "commonness": 85,
+                            "registers": [
+                                {"id": "slang", "name": "口语"},
+                                {"id": "spoken", "name": "口语"},
+                            ],
+                        },
+                    },
+                ]
+            }, {}
+        return {"type": "json_object", "accepted": [1], "slang": approved_slang}, {}
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    scope = request(["equivalents"]).scope
+    scope.headword = "cheap"
+    scope.senses = [SenseContext(pos="adverb", gloss="")]
+    scope.equivalent_catalog = EquivalentCatalog(
+        registers=[
+            EquivalentOption(id="slang", name="俚语"),
+            EquivalentOption(id="spoken", name="口语"),
+        ],
+        domains=[],
+    )
+    view = View(
+        run_id=scope.run_id,
+        base_revision=scope.base_revision,
+        snapshot_id=scope.snapshot_id,
+        done=False,
+        steps=[Step(section="equivalents", state="pending")],
+        proposals=Proposals(),
+        sources=[],
+    )
+    raw, _ = await runtime.infer(settings, scope, "equivalents", view)
+    assert calls[2]["items"][1] == {
+        "index": 1,
+        "word": "便宜地",
+        "pos": "adverb",
+        "gloss": "at a low price",
+        "has_slang": True,
+    }
+    rows = validate_rows("equivalents", raw, scope, Proposals())
+    assert [row["word"] for row in rows] == ["便宜地"]
+    assert rows[0]["suggestion"] == {
+        "commonness": 85.0,
+        "domains": [],
+        "registers": [
+            *([{"id": "slang", "name": "俚语"}] if approved_slang else []),
+            {"id": "spoken", "name": "口语"},
+        ],
+    }
+
+
 def test_equivalent_suggestions_only_use_the_authoritative_catalog():
     scope = request(["equivalents"]).scope
     scope.senses = [SenseContext(pos="adjective", gloss="价格低", equivalent_words=["便宜"])]

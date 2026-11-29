@@ -129,9 +129,24 @@ async def infer_equivalents(
         ]
     except ValueError:
         return None, usage
+    slang_register_ids = {
+        option["id"]
+        for option in context.get("equivalent_catalog", {}).get("registers", [])
+        if option["name"].casefold() in {"俚语", "俚語", "slang"}
+    }
+    parts_of_speech = {row["sense"]: row["pos"] for row in senses}
     existing_words = {row["sense"]: set(row.get("equivalent_words", [])) for row in senses}
     review = {
-        index: {"index": index, "gloss": resolved[row.sense], "word": row.word}
+        index: {
+            "index": index,
+            "pos": parts_of_speech[row.sense],
+            "gloss": resolved[row.sense],
+            "word": row.word,
+            "has_slang": bool(
+                row.suggestion
+                and any(tag.id in slang_register_ids for tag in row.suggestion.registers)
+            ),
+        }
         for index, row in enumerate(rows)
         if row.sense in resolved and row.word not in existing_words[row.sense]
     }
@@ -146,16 +161,31 @@ async def infer_equivalents(
             },
         )
         add_token_usage(usage, review_usage)
-        accepted = (
-            verdict.get("accepted")
-            if isinstance(verdict, dict) and set(verdict) == {"accepted"}
-            else None
-        )
+        if (
+            not isinstance(verdict, dict)
+            or set(verdict) - {"accepted", "slang", "type"}
+            or verdict.get("type", "json_object") != "json_object"
+        ):
+            return None, usage
+        accepted = verdict.get("accepted")
         if not isinstance(accepted, list) or any(
             type(index) is not int or index not in review for index in accepted
         ):
             return None, usage
         approved = set(accepted)
+        slang = verdict.get("slang", [])
+        if not isinstance(slang, list) or any(
+            type(index) is not int or index not in approved or not review[index]["has_slang"]
+            for index in slang
+        ):
+            slang = []
+        approved_slang = set(slang)
+        for index in approved - approved_slang:
+            suggestion = rows[index].suggestion
+            if suggestion is not None:
+                suggestion.registers = [
+                    tag for tag in suggestion.registers if tag.id not in slang_register_ids
+                ]
         rows = [row for index, row in enumerate(rows) if index not in review or index in approved]
     return {"items": [row.model_dump() for row in rows]}, usage
 
