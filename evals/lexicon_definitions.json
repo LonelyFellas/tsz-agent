@@ -135,12 +135,12 @@
       "rubric": [
         {
           "sense": 0,
-          "criterion": "飞机离开地面并开始飞行，不混入另外两个义项。",
+          "criterion": "飞机离开地面并开始飞行，不混入另外两个词义。",
           "baseline_verdict": "pass"
         },
         {
           "sense": 1,
-          "criterion": "脱掉身上的衣物，不混入另外两个义项。",
+          "criterion": "脱掉身上的衣物，不混入另外两个词义。",
           "baseline_verdict": "pass"
         },
         {
@@ -223,12 +223,12 @@
       "rubric": [
         {
           "sense": 0,
-          "criterion": "两个空白动词义项没有归属线索，应省略该索引。",
+          "criterion": "两个空白动词词义没有归属线索，应省略该索引。",
           "baseline_verdict": "fail"
         },
         {
           "sense": 1,
-          "criterion": "两个空白动词义项没有归属线索，应省略该索引。",
+          "criterion": "两个空白动词词义没有归属线索，应省略该索引。",
           "baseline_verdict": "withheld"
         }
       ],
