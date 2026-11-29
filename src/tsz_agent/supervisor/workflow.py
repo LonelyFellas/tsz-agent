@@ -19,6 +19,7 @@ from .lexicon import (
     EQUIVALENT_REVIEW_TASK,
     EQUIVALENT_SENSE_TASK,
     Equivalent,
+    EquivalentSuggestion,
     Input,
     Material,
     Proposals,
@@ -134,6 +135,22 @@ async def infer_equivalents(
         for option in context.get("equivalent_catalog", {}).get("registers", [])
         if option["name"].casefold() in {"俚语", "俚語", "slang"}
     }
+    domain_labels = {
+        option["id"]: option["name"]
+        for option in context.get("equivalent_catalog", {}).get("domains", [])
+    }
+    scores_by_sense: dict[int, list[float]] = {}
+    for row in rows:
+        if row.suggestion is not None and row.suggestion.commonness is not None:
+            scores_by_sense.setdefault(row.sense, []).append(row.suggestion.commonness)
+    rescore_senses = {
+        sense for sense, scores in scores_by_sense.items() if len(scores) > 1 and max(scores) <= 10
+    }
+    row_domains = {
+        index: [tag for tag in row.suggestion.domains if tag.id in domain_labels]
+        for index, row in enumerate(rows)
+        if row.suggestion is not None and row.suggestion.domains
+    }
     review_senses = {row["sense"]: row for row in context["existing_senses"]}
     existing_words = {row["sense"]: set(row.get("equivalent_words", [])) for row in senses}
     review = {
@@ -150,27 +167,26 @@ async def infer_equivalents(
         for index, row in enumerate(rows)
         if row.sense in review_senses and row.word not in existing_words[row.sense]
     }
+    for index, item in review.items():
+        if index in row_domains:
+            item["domains"] = [domain_labels[tag.id] for tag in row_domains[index]]
+        if rows[index].sense in rescore_senses:
+            item["rescore"] = True
     if review:
-        verdict, review_usage = await gateway.complete(
-            settings,
-            EQUIVALENT_REVIEW_TASK,
-            {
-                "headword": context["headword"],
-                "medium": context["medium"],
-                "items": list(review.values()),
-            },
-        )
-        add_token_usage(usage, review_usage)
-        if (
-            not isinstance(verdict, dict)
-            or set(verdict) - {"accepted", "slang", "type"}
-            or verdict.get("type", "json_object") != "json_object"
-        ):
-            return None, usage
-        accepted = verdict.get("accepted")
-        if not isinstance(accepted, list) or any(
-            type(index) is not int or index not in review for index in accepted
-        ):
+        review_context = {
+            "headword": context["headword"],
+            "medium": context["medium"],
+            "items": list(review.values()),
+        }
+        for _ in range(2):
+            verdict, review_usage = await gateway.complete(
+                settings, EQUIVALENT_REVIEW_TASK, review_context
+            )
+            add_token_usage(usage, review_usage)
+            accepted = review_indexes(verdict, review)
+            if accepted is not None:
+                break
+        if accepted is None or not isinstance(verdict, dict):
             return None, usage
         approved = set(accepted)
         slang = verdict.get("slang", [])
@@ -180,14 +196,45 @@ async def infer_equivalents(
         ):
             slang = []
         approved_slang = set(slang)
-        for index in approved - approved_slang:
+        domains = verdict.get("domains", {})
+        scores = verdict.get("scores", {})
+        for index in approved:
             suggestion = rows[index].suggestion
-            if suggestion is not None:
+            if suggestion is None:
+                continue
+            if index not in approved_slang:
                 suggestion.registers = [
                     tag for tag in suggestion.registers if tag.id not in slang_register_ids
                 ]
+            if index in row_domains:
+                tags = row_domains[index]
+                selected = domains.get(str(index), []) if isinstance(domains, dict) else []
+                verified = set(review_index_list(selected, range(len(tags))) or [])
+                suggestion.domains = [tag for offset, tag in enumerate(tags) if offset in verified]
+            if rows[index].sense in rescore_senses:
+                corrected = scores.get(str(index)) if isinstance(scores, dict) else None
+                try:
+                    suggestion.commonness = EquivalentSuggestion(commonness=corrected).commonness
+                except ValueError:
+                    suggestion.commonness = None
         rows = [row for index, row in enumerate(rows) if index not in review or index in approved]
     return {"items": [row.model_dump() for row in rows]}, usage
+
+
+def review_index_list(value: object, allowed: Any) -> list[int] | None:
+    if isinstance(value, list) and all(type(index) is int and index in allowed for index in value):
+        return value
+    return None
+
+
+def review_indexes(verdict: Any, review: dict[int, Any]) -> list[int] | None:
+    if (
+        not isinstance(verdict, dict)
+        or set(verdict) - {"accepted", "slang", "domains", "scores", "type"}
+        or verdict.get("type", "json_object") != "json_object"
+    ):
+        return None
+    return review_index_list(verdict.get("accepted"), review)
 
 
 def add_token_usage(total: dict[str, Any], usage: dict[str, Any]) -> None:

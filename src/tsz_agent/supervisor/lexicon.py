@@ -156,6 +156,26 @@ class Equivalent(BySense):
     )
 
 
+def parse_equivalent(item: object) -> Equivalent:
+    if not isinstance(item, dict):
+        return Equivalent.model_validate(item)
+    word = Equivalent.model_validate({**item, "suggestion": None})
+    suggestion = item.get("suggestion")
+    if not isinstance(suggestion, dict):
+        return word
+    metadata = {}
+    for key in ("commonness", "registers", "domains"):
+        if key in suggestion:
+            try:
+                part = EquivalentSuggestion.model_validate({key: suggestion[key]})
+            except ValidationError:
+                continue
+            metadata[key] = getattr(part, key)
+    if metadata:
+        word.suggestion = EquivalentSuggestion.model_validate(metadata)
+    return word
+
+
 class Relation(BySense):
     kind: Literal["synonym", "antonym", "derivative"]
     word: Annotated[
@@ -219,10 +239,16 @@ class SectionAgent:
         rows = []
         for item in values:
             try:
-                rows.append(self.row.model_validate(item))
+                rows.append(
+                    parse_equivalent(item)
+                    if self.row is Equivalent
+                    else self.row.model_validate(item)
+                )
             except ValidationError:
-                if self.row is not Relation:
+                if self.row not in (Equivalent, Relation):
                     raise
+        if self.row is Equivalent and values and not rows:
+            raise ValueError("invalid_output")
         return rows
 
 
@@ -253,7 +279,13 @@ EQUIVALENT_REVIEW_TASK = (
     "『便宜』『便宜地』『廉价』不是俚语。词义贴切但俚语标签不贴切时，仍可通过词义，但不得通过俚语。"
     "不要改写或补充译词。返回 JSON 对象，accepted 为通过词义的 index 整数数组，"
     "slang 为其中可以保留俚语标签的 index 整数数组。不通过或拿不准都不列入对应数组。"
-    '只返回这两个键，例如 {"accepted":[0,2],"slang":[]}。'
+    "如果提供 domains，只核准与当前义项和译词直接相关的行业；职业、实体或译词仅偶尔出现在该行业不够。"
+    "例如『指控』不能标医学，化学元素『镭』也不能因某种用途就默认为医学。没有明确行业则不要保留。"
+    "domains 返回对象，键是已通过候选的 index 字符串，值是可保留的行业序号数组（从零开始，序号来自输入，不新增）。"
+    "只有 rescore=true 时，才按照 0.1–99.9 的绝对尺度重新估计 commonness，避免错用 0–10 量表。"
+    "该义项最常用的直接译法通常 85–99.9，常用替代 60–84.9；极少见才接近 10。各条独立评分，不必相加为 100。"
+    "scores 返回对象，键是已通过候选的 index 字符串，值是一位小数以内的数值；不重评就省略。"
+    '只返回 JSON，例如 {"accepted":[0,2],"slang":[],"domains":{"0":[0]},"scores":{"2":85}}。'
 )
 SIMPLIFIED_TRANSLATION = OpenCC("t2s")
 
@@ -336,7 +368,7 @@ AGENTS: dict[Section, SectionAgent] = {
         "若输入有 equivalent_catalog，优先为 existing_senses 的 equivalent_words 逐条给建议，"
         "保留原始译词文字。整批最多 24 条，优先覆盖已有译词，有剩余额度再补新译词。"
         "建议填 suggestion：commonness 是当前词义的通用常见度估计，"
-        "范围 0.1 到 99.9，最多一位小数，不是置信度或百分比。"
+        "范围 0.1 到 99.9，最常用的直接译法通常 85–99.9，常用替代 60–84.9。不是 0–10 量表、置信度或百分比。"
         "registers 和 domains 只从 equivalent_catalog 对应目录复制 id 与 name，允许多选。"
         "逐条判断译词自身的语体，不要整组一律留空：明显用于日常对话的可标口语，"
         "明显偏书面或正式的用目录中对应的标签；无明显语体限制且目录含中性或通用语体时可选该项。"
