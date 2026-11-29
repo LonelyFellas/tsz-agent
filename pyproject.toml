@@ -14,6 +14,7 @@ dependencies = [
   "psycopg[binary]>=3.2,<4",
   "alembic>=1.15,<2",
   "pyjwt[crypto]>=2.10,<3",
+  "opencc-python-reimplemented==0.1.7",
 ]
 
 [dependency-groups]

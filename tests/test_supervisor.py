@@ -75,6 +75,86 @@ def test_equivalents_keep_distinct_words_in_order_per_sense():
     ]
 
 
+def test_equivalents_sort_each_sense_by_commonness_with_unscored_last():
+    scope = request(["equivalents"]).scope
+    scope.senses = [
+        SenseContext(pos="adjective", gloss="价格低"),
+        SenseContext(pos="adverb", gloss="以低价"),
+    ]
+    scope.equivalent_catalog = EquivalentCatalog(registers=[], domains=[])
+    data = [(0, "价廉", 55), (1, "低价地", 99), (0, "便宜", 95), (0, "不贵", 55), (0, "低价", None)]
+    items = [
+        {"sense": sense, "word": word, **({"suggestion": {"commonness": score}} if score else {})}
+        for sense, word, score in data
+    ]
+    rows = validate_rows("equivalents", {"items": items}, scope, Proposals())
+    assert [(row["sense"], row["word"]) for row in rows] == [
+        (0, "便宜"),
+        (0, "价廉"),
+        (0, "不贵"),
+        (0, "低价"),
+        (1, "低价地"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "medium,expected", [("zh-Hans", ["廉价", "低价"]), ("zh-Hant", ["廉價", "廉价", "低價"])]
+)
+def test_equivalents_check_simplified_before_deduplication(medium, expected):
+    scope = request(["equivalents"]).scope
+    scope.medium = medium
+    scope.senses = [SenseContext(pos="adjective", gloss="价格低")]
+    raw = {"items": [{"sense": 0, "word": word} for word in ("廉價", "廉价", "低價")]}
+    assert [
+        row["word"] for row in validate_rows("equivalents", raw, scope, Proposals())
+    ] == expected
+
+
+async def test_blank_equivalent_senses_are_resolved_before_translation(settings, monkeypatch):
+    calls = []
+
+    async def complete(settings, instruction, context):
+        calls.append(context)
+        if len(calls) == 1:
+            return {"items": [{"sense": 1, "gloss": "to put your name down for an activity"}]}, {
+                "input_tokens": 10,
+                "output_tokens": 5,
+            }
+        return {"items": [{"sense": 1, "word": "报名"}, {"sense": "2", "word": "签约参加"}]}, {
+            "input_tokens": 20,
+            "output_tokens": 8,
+        }
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    scope = request(["equivalents"]).scope
+    scope.headword = "sign up"
+    scope.senses = [
+        SenseContext(pos="verb", gloss="创建账号"),
+        SenseContext(pos="verb", gloss=""),
+        SenseContext(pos="verb", gloss=""),
+    ]
+    view = View(
+        run_id=scope.run_id,
+        base_revision=scope.base_revision,
+        snapshot_id=scope.snapshot_id,
+        done=False,
+        steps=[Step(section="equivalents", state="pending")],
+        proposals=Proposals(),
+        sources=[Material(source="有道", locator="test", excerpt="报名；注册", status="found")],
+    )
+    raw, usage = await runtime.infer(settings, scope, "equivalents", view)
+    assert [row["gloss"] for row in calls[0]["existing_senses"]] == ["创建账号", "", ""]
+    assert calls[0]["sources"]
+    assert calls[1]["existing_senses"] == [
+        {"sense": 0, "pos": "verb", "gloss": "创建账号"},
+        {"sense": 1, "pos": "verb", "gloss": "to put your name down for an activity"},
+    ]
+    assert not calls[1]["sources"]
+    assert raw == {"items": [{"sense": 1, "word": "报名"}]}
+    assert usage == {"input_tokens": 30, "output_tokens": 13}
+    assert scope.senses[1].gloss == ""
+
+
 def test_equivalent_suggestions_only_use_the_authoritative_catalog():
     scope = request(["equivalents"]).scope
     scope.senses = [SenseContext(pos="adjective", gloss="价格低", equivalent_words=["便宜"])]

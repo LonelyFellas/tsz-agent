@@ -16,11 +16,14 @@ from tsz_agent.storage import Store, digest
 from . import candidates, dictionary_materials, gateway, runtime
 from .lexicon import (
     AGENTS,
+    EQUIVALENT_SENSE_TASK,
+    Equivalent,
     Input,
     Material,
     Proposals,
     Scope,
     Section,
+    SelectedEquivalentSense,
     View,
     plan,
     sense_list,
@@ -69,7 +72,69 @@ async def infer(
         context["equivalent_catalog"] = scope.equivalent_catalog.model_dump()
     elif section == "relations":
         context["forms"] = [form.model_dump() for form in view.proposals.forms]
-    return await gateway.complete(settings, instruction, context)
+    if section != "equivalents":
+        return await gateway.complete(settings, instruction, context)
+    return await infer_equivalents(settings, instruction, context)
+
+
+async def infer_equivalents(
+    settings: Settings, instruction: str, context: dict[str, Any]
+) -> tuple[object, dict[str, Any]]:
+    senses = context["existing_senses"]
+    missing = {row["sense"] for row in senses if not row["gloss"].strip()}
+    if not missing:
+        return await gateway.complete(settings, instruction, context)
+
+    selected, selection_usage = await gateway.complete(
+        settings,
+        EQUIVALENT_SENSE_TASK,
+        {
+            key: context[key]
+            for key in ("headword", "target", "existing_senses", "examples", "sources")
+        },
+    )
+    if not isinstance(selected, dict) or set(selected) != {"items"}:
+        return None, selection_usage
+    items = selected["items"]
+    if not isinstance(items, list) or len(items) > len(missing):
+        return None, selection_usage
+    resolved: dict[int, str] = {}
+    for item in items:
+        try:
+            chosen = SelectedEquivalentSense.model_validate(item)
+        except ValueError:
+            return None, selection_usage
+        if chosen.sense not in missing or chosen.sense in resolved:
+            return None, selection_usage
+        resolved[chosen.sense] = chosen.gloss
+    unresolved = missing - resolved.keys()
+    if len(unresolved) == len(senses):
+        return {"items": []}, selection_usage
+    context["existing_senses"] = [
+        {**row, "gloss": resolved.get(row["sense"], row["gloss"])}
+        for row in senses
+        if row["sense"] not in unresolved
+    ]
+    if resolved:
+        # Broad dictionary examples can reintroduce senses already ruled out above.
+        context = {**context, "sources": [], "examples": []}
+    suggestions, usage = await gateway.complete(settings, instruction, context)
+    for key in ("input_tokens", "output_tokens"):
+        first, second = selection_usage.get(key), usage.get(key)
+        usage[key] = first + second if isinstance(first, int) and isinstance(second, int) else None
+    if unresolved:
+        try:
+            rows = AGENTS["equivalents"].parse(suggestions)
+        except ValueError:
+            return None, usage
+        suggestions = {
+            "items": [
+                row.model_dump()
+                for row in rows
+                if isinstance(row, Equivalent) and row.sense not in unresolved
+            ]
+        }
+    return suggestions, usage
 
 
 async def lookup(

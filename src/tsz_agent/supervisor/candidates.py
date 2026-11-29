@@ -14,7 +14,17 @@ from tsz_agent.config import Settings
 from tsz_agent.storage import Base, digest
 
 from . import dictionary_materials, gateway
-from .lexicon import AGENTS, Input, Material, Proposals, Section, Strict, View, plan
+from .lexicon import (
+    AGENTS,
+    EQUIVALENT_SENSE_TASK,
+    Input,
+    Material,
+    Proposals,
+    Section,
+    Strict,
+    View,
+    plan,
+)
 from .runtime import Step, SupervisorRun
 
 # Bump when shared prompts, candidate validation or dictionary evidence extraction changes.
@@ -94,6 +104,8 @@ def candidate_context(
         "youdao_public": settings.youdao_public_lookup_enabled,
         "merriam_webster_api": bool(settings.merriam_webster_api_key),
     }
+    if section == "equivalents":
+        versions["sense_selection_rules"] = digest({"task": EQUIVALENT_SENSE_TASK})
     if sections == ["senses", "dialect"]:
         dialect = AGENTS["dialect"]
         versions["dialect_rules"] = digest(
