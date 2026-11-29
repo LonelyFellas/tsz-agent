@@ -15,6 +15,8 @@ from tsz_agent.supervisor.dictionary_sources.cambridge import CambridgeEntry
 from tsz_agent.supervisor.dictionary_sources.oxford import OxfordEntry
 from tsz_agent.supervisor.dictionary_sources.youdao import YoudaoSummary
 from tsz_agent.supervisor.lexicon import (
+    EquivalentCatalog,
+    EquivalentOption,
     Grammar,
     GrammarSubPosOption,
     Input,
@@ -48,6 +50,66 @@ def request(sections):
         ),
         materials=[],
     )
+
+
+def test_equivalents_keep_distinct_words_in_order_per_sense():
+    scope = request(["equivalents"]).scope
+    scope.headword = "cheap"
+    scope.senses = [
+        SenseContext(pos="adjective", gloss="价格低"),
+        SenseContext(pos="adverb", gloss="以低价"),
+    ]
+    items = [
+        {"sense": 0, "word": "便宜"},
+        {"sense": 0, "word": "低价"},
+        {"sense": 0, "word": " 便宜 "},
+        {"sense": 0, "word": "廉价"},
+        {"sense": 1, "word": "低价"},
+    ]
+
+    assert validate_rows("equivalents", {"items": items}, scope, Proposals()) == [
+        items[0],
+        items[1],
+        items[3],
+        items[4],
+    ]
+
+
+def test_equivalent_suggestions_only_use_the_authoritative_catalog():
+    scope = request(["equivalents"]).scope
+    scope.senses = [SenseContext(pos="adjective", gloss="价格低", equivalent_words=["便宜"])]
+    scope.equivalent_catalog = EquivalentCatalog(
+        registers=[EquivalentOption(id="spoken", name="口语")], domains=[]
+    )
+    raw = {
+        "items": [
+            {
+                "sense": 0,
+                "word": "便宜",
+                "suggestion": {
+                    "commonness": 96.5,
+                    "registers": [
+                        {"id": "spoken", "name": "错名"},
+                        {"id": "spoken", "name": "口语"},
+                    ],
+                    "domains": [{"id": "invented", "name": "不存在的行业"}],
+                },
+            }
+        ]
+    }
+    assert validate_rows("equivalents", raw, scope, Proposals()) == [
+        {
+            "sense": 0,
+            "word": "便宜",
+            "suggestion": {
+                "commonness": 96.5,
+                "registers": [{"id": "spoken", "name": "口语"}],
+                "domains": [],
+            },
+        }
+    ]
+    scope.equivalent_catalog = None
+    assert validate_rows("equivalents", raw, scope, Proposals()) == [{"sense": 0, "word": "便宜"}]
 
 
 def test_phrase_forms_keep_valid_slots_and_discard_invalid_alternatives():
@@ -440,6 +502,7 @@ async def test_dictionary_reference_retries_only_the_selected_source(settings, m
             "generation": True,
             "generation_candidates": True,
             "grammar_sub_pos": True,
+            "equivalent_suggestions": True,
             "section_generation_candidates": True,
             "dictionary_refresh": True,
         }
@@ -717,7 +780,7 @@ async def test_sense_directory_caches_dialect_with_senses_only_after_completion(
             ],
         ),
         (["definitions"], [[{"sense": 0, "english": "the next day", "explanation": "明天"}]]),
-        (["equivalents"], [[{"sense": 0, "word": "明日"}]]),
+        (["equivalents"], [[{"sense": 0, "word": "明天"}, {"sense": 0, "word": "明日"}]]),
         (
             ["relations"],
             [[{"sense": 0, "kind": "synonym", "word": "future", "gloss": "未来", "score": 90}]],
@@ -770,6 +833,8 @@ async def test_shared_candidates_reopen_by_entry_and_scope(
         for _ in sections:
             first = await send("advance", body)
         assert first["done"] and all(first["proposals"][section] for section in sections)
+        if sections == ["equivalents"]:
+            assert first["proposals"]["equivalents"] == rows[0]
         reopened = (await send("candidates", colleague))["candidate"]
         assert reopened["source_run_id"] == first["run_id"]
         assert reopened["result"]["proposals"] == first["proposals"]

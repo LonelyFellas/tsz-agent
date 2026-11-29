@@ -919,8 +919,18 @@
             "title": "Sense",
             "type": "integer"
           },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EquivalentSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "word": {
-            "maxLength": 100,
+            "maxLength": 200,
             "minLength": 1,
             "title": "Word",
             "type": "string"
@@ -931,6 +941,91 @@
           "word"
         ],
         "title": "Equivalent",
+        "type": "object"
+      },
+      "EquivalentCatalog": {
+        "additionalProperties": false,
+        "properties": {
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/EquivalentOption"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "registers": {
+            "items": {
+              "$ref": "#/components/schemas/EquivalentOption"
+            },
+            "title": "Registers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "registers",
+          "domains"
+        ],
+        "title": "EquivalentCatalog",
+        "type": "object"
+      },
+      "EquivalentOption": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "EquivalentOption",
+        "type": "object"
+      },
+      "EquivalentSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "commonness": {
+            "anyOf": [
+              {
+                "maximum": 99.9,
+                "minimum": 0.1,
+                "multipleOf": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commonness"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/EquivalentOption"
+            },
+            "maxItems": 12,
+            "title": "Domains",
+            "type": "array"
+          },
+          "registers": {
+            "items": {
+              "$ref": "#/components/schemas/EquivalentOption"
+            },
+            "maxItems": 12,
+            "title": "Registers",
+            "type": "array"
+          }
+        },
+        "title": "EquivalentSuggestion",
         "type": "object"
       },
       "Example": {
@@ -2681,6 +2776,16 @@
             "title": "Entry Id",
             "type": "string"
           },
+          "equivalent_catalog": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EquivalentCatalog"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "examples": {
             "items": {
               "maxLength": 500,
@@ -2864,6 +2969,16 @@
       "SenseContext": {
         "additionalProperties": false,
         "properties": {
+          "equivalent_words": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 24,
+            "title": "Equivalent Words",
+            "type": "array"
+          },
           "gloss": {
             "maxLength": 500,
             "title": "Gloss",
