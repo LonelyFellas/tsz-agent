@@ -189,7 +189,7 @@
       "rubric": [
         {
           "sense": 0,
-          "criterion": "表达忍受令人不快的人或事。不要求当事人不抱怨、不抗议、不放弃、不拒绝或不反抗。",
+          "criterion": "表达忍受令人不快的人或事。不要求当事人不抱怨、不抗议、不放弃、不拒绝、不反抗，或不采取制止、离开等行动。",
           "baseline_verdict": "fail"
         }
       ],
@@ -223,7 +223,7 @@
       "rubric": [
         {
           "sense": 0,
-          "criterion": "表达忍受令人不快的人或事。不要求当事人不抱怨、不抗议、不放弃、不拒绝或不反抗。",
+          "criterion": "表达忍受令人不快的人或事。不要求当事人不抱怨、不抗议、不放弃、不拒绝、不反抗，或不采取制止、离开等行动。",
           "baseline_verdict": "fail"
         }
       ],
@@ -239,6 +239,45 @@
             "sense": 0,
             "english": "to accept or endure something or someone unpleasant without rejecting or resisting it",
             "explanation": "指勉强接受或忍耐令人不快的人或事物，不加以拒绝或反抗。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "put-up-with-added-no-action",
+      "headword": "put up with",
+      "target": "en-GB",
+      "senses": [
+        {
+          "pos": "phrase_verbal_constituent",
+          "gloss": "忍受令人不快的人或事"
+        }
+      ],
+      "examples": [
+        "I can’t put up with the noise any longer."
+      ],
+      "expected_indexes": [
+        0
+      ],
+      "rubric": [
+        {
+          "sense": 0,
+          "criterion": "表达忍受令人不快的人或事。不要求当事人不抱怨、不抗议、不放弃、不拒绝、不反抗，或不采取制止、离开等行动。",
+          "baseline_verdict": "fail"
+        }
+      ],
+      "baseline": {
+        "agent_sha": "f3a2a69f79e680f534d140eb82ba41773a872469",
+        "environment": "tshb-test",
+        "sources": [
+          "有道",
+          "Merriam-Webster"
+        ],
+        "definitions": [
+          {
+            "sense": 0,
+            "english": "to tolerate an unpleasant person or thing",
+            "explanation": "忍受令人不快的人或事，即对其加以容忍而不因此采取制止或离开的行动。"
           }
         ]
       }

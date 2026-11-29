@@ -176,21 +176,22 @@ def test_put_up_with_rejects_added_conditions_in_either_language():
     suite = json.loads(
         (Path(__file__).resolve().parents[1] / "evals/lexicon_definitions.json").read_text()
     )
-    historical = [
-        row
+    historical = {
+        case["id"]: case["baseline"]["definitions"][0]
         for case in suite["cases"]
         if case["headword"] == scope.headword
-        for row in case["baseline"]["definitions"]
-    ]
-    assert len(historical) == 2
+    }
+    assert len(historical) == 3
+    for row in historical.values():
+        assert validate_rows("definitions", {"items": [row]}, scope, Proposals()) == []
     good = {
         "sense": 0,
         "english": "to tolerate someone unpleasant",
         "explanation": "忍受令人不快的人",
     }
     traditional = {**good, "explanation": "忍受令人不快的人，不加以拒絕或反抗。"}
-    for row in historical:
-        assert validate_rows("definitions", {"items": [row]}, scope, Proposals()) == []
+    for case_id in ("put-up-with-added-condition", "put-up-with-added-non-resistance"):
+        row = historical[case_id]
         assert (
             validate_rows(
                 "definitions", {"items": [{**good, "english": row["english"]}]}, scope, Proposals()
@@ -207,7 +208,16 @@ def test_put_up_with_rejects_added_conditions_in_either_language():
             == []
         )
     assert validate_rows("definitions", {"items": [traditional]}, scope, Proposals()) == []
+    for row in (
+        {**good, "english": "to tolerate someone unpleasant without taking any action"},
+        {**good, "english": "to tolerate someone unpleasant without trying to leave"},
+        {**good, "explanation": "忍受令人不快的人，不為此採取任何措施。"},
+    ):
+        assert validate_rows("definitions", {"items": [row]}, scope, Proposals()) == []
     assert validate_rows("definitions", {"items": [good]}, scope, Proposals()) == [good]
+    scope.headword = "stand by"
+    other = {**good, "english": "to watch without taking any action", "explanation": "袖手旁观"}
+    assert validate_rows("definitions", {"items": [other]}, scope, Proposals()) == [other]
 
 
 def test_definitions_drop_only_indistinguishable_empty_senses():

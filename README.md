@@ -172,7 +172,7 @@ uv run python -m tsz_agent.evaluate --suite evals/example.json
 uv run python evals/lexicon_definitions.py
 ```
 
-取得真实模型调用授权后加 `--live`，每个选中的样本调用一次 DeepSeek（默认六次），使用当前代码的释义提示词、实时词典参考与输出校验器。评估不写入词库或共享候选缓存。缺失、多出或重复的词义索引会标出；新候选正文需按 `criterion` 人工复核，`baseline_verdict` 只描述对应的历史产出。等级、方式和语法绑定尚无生成候选，未纳入本套正文回归。
+取得真实模型调用授权后加 `--live`，每个选中的样本调用一次 DeepSeek（不指定 `--case` 时运行全部样本），使用当前代码的释义提示词、实时词典参考与输出校验器。评估不写入词库或共享候选缓存。缺失、多出或重复的词义索引会标出；新候选正文需按 `criterion` 人工复核，`baseline_verdict` 只描述对应的历史产出。等级、方式和语法绑定尚无生成候选，未纳入本套正文回归。
 
 ## 部署
 
