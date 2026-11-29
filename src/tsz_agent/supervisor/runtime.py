@@ -52,6 +52,7 @@ async def claim[K: str](
     initial: Execution[K],
     reservation: dict[str, Any],
     *,
+    run_limit: int,
     reuse: Callable[[AsyncSession], Awaitable[tuple[Execution[K], dict[str, Any]] | None]]
     | None = None,
 ) -> tuple[dict[str, Any], K | None]:
@@ -69,7 +70,7 @@ async def claim[K: str](
                     SupervisorRun.created > now - timedelta(minutes=10),
                 )
             )
-            if (recent or 0) >= 12:
+            if (recent or 0) >= run_limit:
                 raise AdmissionLimit
             reused = await reuse(db) if reuse is not None else None
             view, receipts = reused if reused is not None else (initial, {})

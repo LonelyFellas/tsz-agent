@@ -265,6 +265,7 @@ async def advance(
         RELATIONS_VERSION if "relations" in scope.sections else VERSION,
         initial,
         {"model": settings.deepseek_model, "max_tokens": gateway.OUTPUT_LIMIT},
+        run_limit=settings.supervisor_run_limit,
         reuse=reuse if eligible and not force_refresh else None,
     )
     view = View.model_validate(snapshot)

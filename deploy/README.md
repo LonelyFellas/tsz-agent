@@ -25,6 +25,8 @@ GitHub 的「Deploy Agent to tshb-test」在本仓 main 的推送 CI 成功后�
 
 目录变量在任务入口读取，请配置为**仓库变量**。其余变量可放在仓库或 tshb-test 环境。CD 保留服务器的 .env、Compose 文件和挂载卷。若在合入 CD 以后才配置变量，可重跑当前 main 的推送 CI 来触发首次自动发布。
 
+在 `tshb-test` 的稳定部署目录 `.env` 中可设置 `TSZ_AGENT_SUPERVISOR_RUN_LIMIT=50`，将智能词库生成调整为每账号滚动十分钟最多 50 个新批次。未设置时仍为 12。值由服务启动时读取，由受控发布应用；其他环境不受影响。
+
 ## 迁移与恢复
 
 - 发布前核对独立数据库名称和当前 Alembic revision。先停止 API、worker，再由一次性容器显式执行 alembic upgrade head，完成后才启动新版服务。
