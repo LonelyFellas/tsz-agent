@@ -118,6 +118,46 @@ def test_equivalents_keep_distinct_words_in_order_per_sense():
     ]
 
 
+def test_adjective_variant_dedupes_after_sort_without_touching_existing_or_other_pos():
+    scope = request(["equivalents"]).scope
+    scope.equivalent_catalog = EquivalentCatalog(registers=[], domains=[])
+    scope.senses = [
+        SenseContext(
+            pos="adjective", gloss="价格低", equivalent_words=["低廉的", "廉价", "廉价的"]
+        ),
+        SenseContext(pos="adjective", gloss="花费少"),
+        SenseContext(pos="noun", gloss="cheap things"),
+    ]
+    words = [
+        (0, "便宜的", 70),
+        (0, "便宜", 95),
+        (0, "低廉", 80),
+        (0, "低廉的", 79),
+        (0, "廉价", 85),
+        (0, "廉价的", 84),
+        (1, "便宜的", 65),
+        (2, "便宜的", 55),
+        (2, "便宜", 45),
+    ]
+    raw = {
+        "items": [
+            {"sense": sense, "word": word, "suggestion": {"commonness": score}}
+            for sense, word, score in words
+        ]
+    }
+    assert [
+        (row["sense"], row["word"]) for row in validate_rows("equivalents", raw, scope, Proposals())
+    ] == [
+        (0, "便宜"),
+        (0, "廉价"),
+        (0, "廉价的"),
+        (0, "低廉的"),
+        (1, "便宜的"),
+        (2, "便宜的"),
+        (2, "便宜"),
+    ]
+
+
 def test_equivalents_sort_each_sense_by_commonness_with_unscored_last():
     scope = request(["equivalents"]).scope
     scope.senses = [
