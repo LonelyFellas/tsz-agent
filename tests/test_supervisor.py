@@ -98,7 +98,9 @@ async def test_lexicon_run_admission_uses_configured_rolling_limit(
 @pytest.mark.parametrize(
     "stage,expected_calls,code",
     [
-        ("sense", 1, "sense_selection_invalid"),
+        ("sense", 2, "sense_selection_invalid"),
+        ("sense_recovers", 4, None),
+        ("sense_retry_empty", 2, None),
         ("rows", 2, "equivalent_rows_invalid"),
         ("review", 4, "review_verdict_invalid"),
         ("final", 2, "equivalent_final_validation_invalid"),
@@ -109,12 +111,21 @@ async def test_equivalent_failure_code_only_in_internal_receipt(
     store, settings, monkeypatch, stage, expected_calls, code
 ):
     body = request(["equivalents"])
-    body.scope.headword = "cheap"
-    body.scope.senses = [SenseContext(pos="adjective", gloss="")]
+    body.scope.headword = "finance" if stage.startswith("sense") else "cheap"
+    body.scope.senses = [
+        SenseContext(pos="noun" if stage.startswith("sense") else "adjective", gloss="")
+    ]
     body.materials = [Material(source="有道", locator="", excerpt="", status="not_configured")]
     marker = "private model output not saved"
     outcomes = {
-        "sense": [{"not_items": marker}],
+        "sense": [{"not_items": marker}, {"items": [{"sense": 4, "gloss": marker}]}],
+        "sense_recovers": [
+            {"items": [{"sense": 4, "gloss": marker}]},
+            {"items": [{"sense": 0, "gloss": "the management of money"}]},
+            {"items": [{"sense": 0, "word": "财务"}]},
+            {"accepted": [0]},
+        ],
+        "sense_retry_empty": [{"not_items": marker}, {"items": []}],
         "rows": [{"items": [{"sense": 0, "gloss": "costing little"}]}, {"not_items": marker}],
         "review": [
             {"items": [{"sense": 0, "gloss": "costing little"}]},
@@ -140,7 +151,9 @@ async def test_equivalent_failure_code_only_in_internal_receipt(
     view = await runtime.advance(store, settings, body)
     assert view.done
     assert view.steps[0].error == ("invalid_output" if code else "")
-    assert not view.proposals.equivalents
+    assert [row.word for row in view.proposals.equivalents] == (
+        ["财务"] if stage == "sense_recovers" else []
+    )
     assert "failure_code" not in view.model_dump_json()
     assert calls == expected_calls
     async with store.sessions() as db:
@@ -149,6 +162,9 @@ async def test_equivalent_failure_code_only_in_internal_receipt(
         assert marker not in str(run.receipts) and marker not in str(run.view)
         assert run.receipts["equivalents"].get("failure_code") == code
         assert run.receipts["equivalents"]["input_tokens"] == expected_calls * 10
+        assert run.receipts["equivalents"].get("sense_selection_attempts") == (
+            2 if stage.startswith("sense") else None
+        )
 
 
 def test_definitions_drop_only_indistinguishable_empty_senses():
