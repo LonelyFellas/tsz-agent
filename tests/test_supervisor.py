@@ -216,7 +216,11 @@ async def test_blank_equivalent_senses_are_resolved_and_reviewed(settings, monke
         expected.insert(0, {"sense": 0, "word": "注册"})
         expected.append({"sense": 1, "word": "报名"})
     assert raw == ({"items": expected} if verdict != {"accepted": ["2"]} else None)
-    assert usage == {"input_tokens": 37, "output_tokens": 15}
+    assert usage == (
+        {"input_tokens": 44, "output_tokens": 17}
+        if verdict == {"accepted": ["2"]}
+        else {"input_tokens": 37, "output_tokens": 15}
+    )
     assert scope.senses[1].gloss == ""
 
 
@@ -347,6 +351,79 @@ async def test_defined_equivalent_reviews_only_new_words(settings, monkeypatch, 
         if with_new_candidate
         else {"input_tokens": 20, "output_tokens": 8}
     )
+
+
+async def test_equivalent_metadata_sanitizes_rows_retries_and_checks_industry_scale(
+    settings, monkeypatch
+):
+    calls = []
+    medical = {"id": "medical", "name": "wrong display name"}
+    law = {"id": "law", "name": "法律"}
+
+    async def complete(settings, instruction, context):
+        calls.append(context)
+        if len(calls) == 1:
+            return {
+                "items": [
+                    {
+                        "sense": 0,
+                        "word": "指控",
+                        "suggestion": {
+                            "commonness": 9.5,
+                            "domains": [medical, law],
+                            "registers": "invalid",
+                        },
+                    },
+                    {"sense": 0, "word": "指责", "suggestion": {"commonness": 7.5}},
+                    {"sense": 0, "word": "控告", "suggestion": {"commonness": 100}},
+                    {"sense": 0, "word": ""},
+                ]
+            }, {}
+        if len(calls) == 2:
+            return {"accepted": ["0"]}, {}
+        return {
+            "accepted": [0, 1, 2],
+            "domains": {"0": [1]},
+            "scores": {"0": 95, "1": 75, "2": 120},
+        }, {}
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    scope = request(["equivalents"]).scope
+    scope.headword = "accuse"
+    scope.senses = [SenseContext(pos="verb", gloss="to say someone did something wrong")]
+    scope.equivalent_catalog = EquivalentCatalog(
+        registers=[],
+        domains=[
+            EquivalentOption(id="medical", name="医学 / 健康"),
+            EquivalentOption(id="law", name="法律"),
+        ],
+    )
+    view = View(
+        run_id=scope.run_id,
+        base_revision=scope.base_revision,
+        snapshot_id=scope.snapshot_id,
+        done=False,
+        steps=[Step(section="equivalents", state="pending")],
+        proposals=Proposals(),
+        sources=[],
+    )
+    raw, _ = await runtime.infer(settings, scope, "equivalents", view)
+    assert len(calls) == 3
+    assert calls[1]["items"][0]["domains"] == ["医学 / 健康", "法律"]
+    assert all(item["rescore"] for item in calls[1]["items"])
+    assert validate_rows("equivalents", raw, scope, Proposals()) == [
+        {
+            "sense": 0,
+            "word": "指控",
+            "suggestion": {"commonness": 95.0, "registers": [], "domains": [law]},
+        },
+        {
+            "sense": 0,
+            "word": "指责",
+            "suggestion": {"commonness": 75.0, "registers": [], "domains": []},
+        },
+        {"sense": 0, "word": "控告"},
+    ]
 
 
 def test_equivalent_suggestions_only_use_the_authoritative_catalog():
