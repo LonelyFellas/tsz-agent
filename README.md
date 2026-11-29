@@ -166,13 +166,13 @@ uv run python -m tsz_agent.evaluate --suite evals/example.json
 
 配置真实 API Key 并明确决定付费试跑后加 `--live`。开发样例不是人类教研金标，评测输出不能替代人工审核。
 
-智能词库释义使用独立的 [回归样本](evals/lexicon_definitions.json)。默认离线回放首轮候选，输出实际正文、义项索引差异与逐义项人工审核标准：
+智能词库释义使用独立的 [回归样本](evals/lexicon_definitions.json)。默认离线回放首轮候选，输出实际正文、词义索引差异与每条词义的人工审核标准：
 
 ```sh
 uv run python evals/lexicon_definitions.py
 ```
 
-取得真实模型调用授权后加 `--live`，最多调用 DeepSeek 五次，使用当前代码的释义提示词、实时词典参考与输出校验器。评估不写入词库或共享候选缓存。缺失、多出或重复的义项索引会标出；新候选正文需按 `criterion` 人工复核，`baseline_verdict` 只描述首轮产出。等级、方式和语法绑定尚无生成候选，未纳入本套正文回归。
+取得真实模型调用授权后加 `--live`，最多调用 DeepSeek 五次，使用当前代码的释义提示词、实时词典参考与输出校验器。评估不写入词库或共享候选缓存。缺失、多出或重复的词义索引会标出；新候选正文需按 `criterion` 人工复核，`baseline_verdict` 只描述首轮产出。等级、方式和语法绑定尚无生成候选，未纳入本套正文回归。
 
 ## 部署
 
