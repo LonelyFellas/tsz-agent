@@ -151,6 +151,27 @@ async def test_equivalent_failure_code_only_in_internal_receipt(
         assert run.receipts["equivalents"]["input_tokens"] == expected_calls * 10
 
 
+def test_definitions_drop_only_indistinguishable_empty_senses():
+    scope = request(["definitions"]).scope
+    scope.headword = "set"
+    scope.senses = [
+        SenseContext(pos="verb", gloss=""),
+        SenseContext(pos="verb", gloss=" "),
+        SenseContext(pos="verb", gloss="设定时间"),
+        SenseContext(pos="noun", gloss=""),
+        SenseContext(pos="verb", gloss="", equivalent_words=["凝固"]),
+    ]
+    items = [
+        {"sense": 0, "english": "to put in a position", "explanation": "放到某处"},
+        {"sense": 1, "english": "to prepare", "explanation": "准备"},
+        {"sense": 2, "english": "to choose a time", "explanation": "设定时间"},
+        {"sense": 3, "english": "a group of things", "explanation": "一组物品"},
+        {"sense": 4, "english": "to become solid", "explanation": "凝固"},
+    ]
+
+    assert validate_rows("definitions", {"items": items}, scope, Proposals()) == items[2:]
+
+
 def test_equivalents_keep_distinct_words_in_order_per_sense():
     scope = request(["equivalents"]).scope
     scope.headword = "cheap"

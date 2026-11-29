@@ -1,6 +1,7 @@
 """Section agents and the dependency plan for the smart lexicon editor."""
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -353,7 +354,15 @@ AGENTS: dict[Section, SectionAgent] = {
         "没有系统选项或证据不足时省略 sub_pos，不自创分类。",
     ),
     "definitions": SectionAgent(
-        Definition, "为各词义原创简洁英文定义及媒介语解释，两者表达同一含义。" + SCOPED_SENSE_RULE
+        Definition,
+        "为每个可确定的词义原创简洁英文定义和媒介语解释，每个索引最多一条。"
+        "保留该词义的必要含义；不要把典型场景、可选行为、常见结果或更强的程度写成必要条件。"
+        "例如「低风险」不等于「零风险」，「等待」也不要求「耐心等待」；描述速度时，『迅速』不等于『突然』或『出乎意料』。"
+        "只写释义正文；若一段语法或用法说明不是区分该义项所必需，就省略。"
+        "返回前对照两种语言，确认范围、程度、条件和评价一致，且没有混入其他义项。"
+        "gloss 为空时，只有现有线索能把具体义项对应到该索引才生成。"
+        "多个同词性的空白索引无法区分时，全部省略；词典列出的顺序不能作为索引归属依据。"
+        + SCOPED_SENSE_RULE,
     ),
     "equivalents": SectionAgent(
         Equivalent,
@@ -547,6 +556,13 @@ def validate_rows(
     senses = sense_list(scope, result)
     if section == "relations":
         return relation_rows(rows, scope.headword, len(senses), result.forms)
+    ambiguous_positions = (
+        Counter(
+            sense.pos for sense in senses if not sense.gloss.strip() and not sense.equivalent_words
+        )
+        if section == "definitions"
+        else Counter()
+    )
     entry_pos = (
         set(scope.existing_pos) | {s.pos for s in scope.senses} | {p.pos for p in result.forms}
     )
@@ -566,6 +582,14 @@ def validate_rows(
             raise ValueError("missing_form_pos")
         if isinstance(row, BySense) and row.sense >= len(senses):
             raise ValueError("unknown_sense")
+        if isinstance(row, Definition):
+            sense = senses[row.sense]
+            if (
+                not sense.gloss.strip()
+                and not sense.equivalent_words
+                and ambiguous_positions[sense.pos] > 1
+            ):
+                continue
         if isinstance(row, Equivalent):
             if scope.medium == "zh-Hans":
                 row.word = SIMPLIFIED_TRANSLATION.convert(row.word)
