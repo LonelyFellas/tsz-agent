@@ -437,7 +437,12 @@ async def test_adverb_equivalent_review_can_keep_word_but_remove_slang(
                     },
                 ]
             }, {}
-        return {"type": "json_object", "accepted": [1], "slang": approved_slang}, {}
+        return {
+            "type": "json_object",
+            "accepted": [1],
+            "slang": approved_slang,
+            "registers": {"1": [0]},
+        }, {}
 
     monkeypatch.setattr(runtime.gateway, "complete", complete)
     scope = request(["equivalents"]).scope
@@ -466,6 +471,7 @@ async def test_adverb_equivalent_review_can_keep_word_but_remove_slang(
         "pos": "adverb",
         "gloss": "at a low price",
         "has_slang": True,
+        "registers": ["口语"],
     }
     rows = validate_rows("equivalents", raw, scope, Proposals())
     assert [row["word"] for row in rows] == ["便宜地"]
@@ -477,6 +483,74 @@ async def test_adverb_equivalent_review_can_keep_word_but_remove_slang(
             {"id": "spoken", "name": "口语"},
         ],
     }
+
+
+@pytest.mark.parametrize("verified", [{"1": [0]}, {"1": [99]}, None])
+async def test_register_review_drops_unapproved_tags_without_changing_words(
+    settings, monkeypatch, verified
+):
+    spoken = {"id": "spoken", "name": "口语"}
+    written = {"id": "written", "name": "书面"}
+    seen = []
+
+    async def complete(settings, instruction, context):
+        seen.append(context)
+        if len(seen) == 1:
+            return {
+                "items": [
+                    {
+                        "sense": 0,
+                        "word": "小时",
+                        "suggestion": {"commonness": 95, "registers": [written]},
+                    },
+                    {
+                        "sense": 0,
+                        "word": "钟头",
+                        "suggestion": {
+                            "commonness": 75,
+                            "registers": [{**spoken, "name": "错误名称"}],
+                        },
+                    },
+                ]
+            }, {}
+        assert [item["registers"] for item in context["items"]] == [["书面"], ["口语"]]
+        return {"accepted": [0, 1], "registers": verified}, {}
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    scope = request(["equivalents"]).scope
+    scope.headword = "hour"
+    scope.senses = [SenseContext(pos="noun", gloss="a period of sixty minutes")]
+    scope.equivalent_catalog = EquivalentCatalog(
+        registers=[EquivalentOption(**spoken), EquivalentOption(**written)], domains=[]
+    )
+    view = View(
+        run_id=scope.run_id,
+        base_revision=scope.base_revision,
+        snapshot_id=scope.snapshot_id,
+        done=False,
+        steps=[Step(section="equivalents", state="pending")],
+        proposals=Proposals(),
+        sources=[],
+    )
+    raw, _ = await runtime.infer(settings, scope, "equivalents", view)
+    rows = validate_rows("equivalents", raw, scope, Proposals())
+    assert rows == [
+        {
+            "sense": 0,
+            "word": "小时",
+            "suggestion": {"commonness": 95.0, "registers": [], "domains": []},
+        },
+        {
+            "sense": 0,
+            "word": "钟头",
+            "suggestion": {
+                "commonness": 75.0,
+                "registers": [spoken] if verified == {"1": [0]} else [],
+                "domains": [],
+            },
+        },
+    ]
+    assert len(seen) == 2
 
 
 @pytest.mark.parametrize("with_new_candidate", [False, True])

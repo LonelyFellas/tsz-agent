@@ -131,10 +131,21 @@ async def infer_equivalents(
         ]
     except ValueError:
         return None, {**usage, "failure_code": "equivalent_rows_invalid"}
-    slang_register_ids = {
-        option["id"]
+    register_labels = {
+        option["id"]: option["name"]
         for option in context.get("equivalent_catalog", {}).get("registers", [])
-        if option["name"].casefold() in {"俚语", "俚語", "slang"}
+    }
+    slang_register_ids = {
+        id_ for id_, name in register_labels.items() if name.casefold() in {"俚语", "俚語", "slang"}
+    }
+    row_registers = {
+        index: [
+            tag
+            for tag in row.suggestion.registers
+            if tag.id in register_labels and tag.id not in slang_register_ids
+        ]
+        for index, row in enumerate(rows)
+        if row.suggestion is not None and row.suggestion.registers
     }
     domain_labels = {
         option["id"]: option["name"]
@@ -169,6 +180,8 @@ async def infer_equivalents(
         if row.sense in review_senses and row.word not in existing_words[row.sense]
     }
     for index, item in review.items():
+        if row_registers.get(index):
+            item["registers"] = [register_labels[tag.id] for tag in row_registers[index]]
         if index in row_domains:
             item["domains"] = [domain_labels[tag.id] for tag in row_domains[index]]
         if rows[index].sense in rescore_senses:
@@ -197,15 +210,22 @@ async def infer_equivalents(
         ):
             slang = []
         approved_slang = set(slang)
+        registers = verdict.get("registers", {})
         domains = verdict.get("domains", {})
         scores = verdict.get("scores", {})
         for index in approved:
             suggestion = rows[index].suggestion
             if suggestion is None:
                 continue
-            if index not in approved_slang:
+            if suggestion.registers:
+                tags = row_registers.get(index, [])
+                selected = registers.get(str(index), []) if isinstance(registers, dict) else []
+                verified = set(review_index_list(selected, range(len(tags))) or [])
+                approved_ids = {tag.id for offset, tag in enumerate(tags) if offset in verified}
+                if index in approved_slang:
+                    approved_ids |= slang_register_ids
                 suggestion.registers = [
-                    tag for tag in suggestion.registers if tag.id not in slang_register_ids
+                    tag for tag in suggestion.registers if tag.id in approved_ids
                 ]
             if index in row_domains:
                 tags = row_domains[index]
@@ -249,7 +269,7 @@ def review_index_list(value: object, allowed: Any) -> list[int] | None:
 def review_indexes(verdict: Any, review: dict[int, Any]) -> list[int] | None:
     if (
         not isinstance(verdict, dict)
-        or set(verdict) - {"accepted", "slang", "domains", "scores", "type"}
+        or set(verdict) - {"accepted", "slang", "registers", "domains", "scores", "type"}
         or verdict.get("type", "json_object") != "json_object"
     ):
         return None
