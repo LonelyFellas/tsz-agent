@@ -169,6 +169,52 @@ async def test_equivalent_failure_code_only_in_internal_receipt(
         )
 
 
+def test_definition_does_not_echo_provided_example():
+    scope = request(["definitions"]).scope
+    scope.headword = "refund"
+    scope.senses = [SenseContext(pos="verb", gloss="退还款项")]
+    scope.examples = ["The shop refunded my money yesterday."]
+    valid = {
+        "sense": 0,
+        "english": "If a shop refunds your money, it gives back what you paid.",
+        "explanation": "退还款项",
+    }
+    for example in (scope.examples[0], "the shop  refunded my money yesterday."):
+        echoed = {**valid, "english": example}
+        assert validate_rows("definitions", {"items": [echoed]}, scope, Proposals()) == []
+    assert validate_rows("definitions", {"items": [valid]}, scope, Proposals()) == [valid]
+
+
+@pytest.mark.parametrize(
+    "english,expected",
+    [
+        ("The shop refunded my money yesterday.", []),
+        (
+            "If a shop refunds your money, it gives back what you paid.",
+            ["If a shop refunds your money, it gives back what you paid."],
+        ),
+    ],
+)
+async def test_definition_example_guard_in_generation(
+    store, settings, monkeypatch, english, expected
+):
+    body = request(["definitions"])
+    body.scope.headword = "refund"
+    body.scope.existing_pos = ["verb"]
+    body.scope.catalog = {"verb": ["base"]}
+    body.scope.senses = [SenseContext(pos="verb", gloss="退还款项")]
+    body.scope.examples = ["The shop refunded my money yesterday."]
+    body.materials = [Material(source="有道", locator="", excerpt="", status="not_configured")]
+
+    async def infer(*args):
+        return {"items": [{"sense": 0, "english": english, "explanation": "退还款项"}]}, {}
+
+    monkeypatch.setattr(runtime, "infer", infer)
+    view = await runtime.advance(store, settings, body)
+    assert view.done
+    assert [row.english for row in view.proposals.definitions] == expected
+
+
 def test_put_up_with_rejects_added_conditions_in_either_language():
     scope = request(["definitions"]).scope
     scope.headword = "put up with"

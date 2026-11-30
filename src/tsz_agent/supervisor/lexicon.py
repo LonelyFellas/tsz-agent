@@ -376,7 +376,8 @@ AGENTS: dict[Section, SectionAgent] = {
         "为每个可确定的词义原创简洁英文定义和媒介语解释，每个索引最多一条。"
         "保留该词义的必要含义；不要把典型场景、可选行为、常见结果或更强的程度写成必要条件。"
         "例如「低风险」不等于「零风险」，「等待」也不要求「耐心等待」；描述速度时，『迅速』不等于『突然』或『出乎意料』。"
-        "只写释义正文；若一段语法或用法说明不是区分该词义所必需，就省略。"
+        "只写释义正文；完整句须说明词义本身，不要把例句或描述某次具体事件的句子当作释义。"
+        "若一段语法或用法说明不是区分该词义所必需，就省略。"
         "put up with 的忍受义只定义为忍受令人不快的人或事；即使参考资料带这些措辞，也不要附加"
         "不抱怨、不抗议、不放弃、不拒绝、不反抗，或不采取制止、离开等行动的条件。"
         "返回前对照两种语言，确认范围、程度、条件和评价一致，且没有混入其他词义。"
@@ -576,6 +577,11 @@ def validate_rows(
     senses = sense_list(scope, result)
     if section == "relations":
         return relation_rows(rows, scope.headword, len(senses), result.forms)
+    examples = (
+        {" ".join(text.casefold().split()) for text in scope.examples}
+        if section == "definitions"
+        else set()
+    )
     ambiguous_positions = (
         Counter(
             sense.pos for sense in senses if not sense.gloss.strip() and not sense.equivalent_words
@@ -603,6 +609,8 @@ def validate_rows(
         if isinstance(row, BySense) and row.sense >= len(senses):
             raise ValueError("unknown_sense")
         if isinstance(row, Definition):
+            if " ".join(row.english.casefold().split()) in examples:
+                continue
             sense = senses[row.sense]
             if (
                 not sense.gloss.strip()
