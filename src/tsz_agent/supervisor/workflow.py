@@ -39,11 +39,17 @@ RELATIONS_VERSION = "lexicon-supervisor-relations-v4"
 
 
 def grammar_failure_code(raw: object, error: ValueError) -> str:
-    if not isinstance(raw, dict) or set(raw) != {"items"}:
-        return "grammar_envelope_invalid"
+    if not isinstance(raw, dict):
+        return "grammar_root_invalid"
+    if "items" not in raw:
+        return "grammar_items_missing"
+    if set(raw) != {"items"}:
+        return "grammar_extra_keys"
     items = raw["items"]
-    if not isinstance(items, list) or len(items) > AGENTS["grammar"].limit:
-        return "grammar_envelope_invalid"
+    if not isinstance(items, list):
+        return "grammar_items_invalid"
+    if len(items) > AGENTS["grammar"].limit:
+        return "grammar_items_limit"
     if isinstance(error, ValidationError):
         return "grammar_schema_invalid"
     if error.args == ("missing_form_pos",):
@@ -91,7 +97,35 @@ async def infer(
     elif section == "relations":
         context["forms"] = [form.model_dump() for form in view.proposals.forms]
     if section == "grammar":
-        return await gateway.complete(settings, instruction, context, classify_failure=True)
+        raw, receipt = await gateway.complete(settings, instruction, context, classify_failure=True)
+        valid_envelope = (
+            isinstance(raw, dict)
+            and set(raw) == {"items"}
+            and isinstance(raw["items"], list)
+            and len(raw["items"]) <= AGENTS["grammar"].limit
+        )
+        if not valid_envelope and "failure_code" not in receipt:
+            try:
+                async with asyncio.timeout(8):
+                    raw, retry = await gateway.complete(
+                        settings,
+                        instruction + " 仅返回 JSON 对象，唯一键为 items，值是最多 24 条的数组。",
+                        context,
+                        classify_failure=True,
+                    )
+            except (APIError, TimeoutError):
+                receipt.update(
+                    input_tokens=None,
+                    output_tokens=None,
+                    grammar_attempts=2,
+                    failure_code="grammar_retry_failed",
+                )
+                return raw, receipt
+            add_token_usage(receipt, retry)
+            receipt["grammar_attempts"] = 2
+            if "failure_code" in retry:
+                receipt["failure_code"] = retry["failure_code"]
+        return raw, receipt
     if section != "equivalents":
         return await gateway.complete(settings, instruction, context)
     return await infer_equivalents(settings, instruction, context)

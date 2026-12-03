@@ -58,7 +58,11 @@ def request(sections):
     ("raw", "model_failure", "expected"),
     [
         (None, "model_json_invalid", "model_json_invalid"),
-        ({"items": "private model output"}, None, "grammar_envelope_invalid"),
+        (None, None, "grammar_root_invalid"),
+        ({"message": "private model output"}, None, "grammar_items_missing"),
+        ({"items": [], "type": "private model output"}, None, "grammar_extra_keys"),
+        ({"items": "private model output"}, None, "grammar_items_invalid"),
+        ({"items": [{}] * 25}, None, "grammar_items_limit"),
         ({"items": [{"pos": "noun", "pattern": 42}]}, None, "grammar_schema_invalid"),
         (
             {"items": [{"pos": "verb", "pattern": "private model output"}]},
@@ -85,6 +89,106 @@ async def test_grammar_failure_receipt_is_classified_without_model_content(
         assert run is not None
         assert run.receipts["grammar"]["failure_code"] == expected
         assert "private model output" not in str(run.receipts) + str(run.view)
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+async def test_grammar_retries_invalid_envelope_once_and_keeps_validation(
+    store, settings, monkeypatch, recovers
+):
+    body = request(["grammar"])
+    body.materials = [Material(source="有道", locator="", excerpt="", status="no_match")]
+    candidate = {"pos": "noun", "pattern": "tomorrow"}
+    calls = []
+
+    async def complete(settings, instruction, context, **kwargs):
+        calls.append(instruction)
+        if len(calls) == 1:
+            return {"items": [candidate], "type": "json_object"}, {
+                "input_tokens": 10,
+                "output_tokens": 3,
+            }
+        if recovers:
+            return {"items": [candidate]}, {"input_tokens": 11, "output_tokens": 4}
+        return {"items": [{"pos": "verb", "pattern": "tomorrow"}]}, {
+            "input_tokens": 11,
+            "output_tokens": 4,
+        }
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    view = await runtime.advance(store, settings, body)
+    assert len(calls) == 2
+    assert view.steps[0].state == ("completed" if recovers else "failed")
+    assert [row.pattern for row in view.proposals.grammar] == (["tomorrow"] if recovers else [])
+    async with store.sessions() as db:
+        run = await db.get(SupervisorRun, view.run_id)
+        assert run is not None
+        receipt = run.receipts["grammar"]
+        assert receipt["input_tokens"] == 21 and receipt["output_tokens"] == 7
+        assert receipt["grammar_attempts"] == 2
+        assert receipt.get("failure_code") == (None if recovers else "grammar_pos_not_in_entry")
+
+
+async def test_grammar_does_not_retry_valid_envelope_with_invalid_candidate(
+    store, settings, monkeypatch
+):
+    body = request(["grammar"])
+    body.materials = [Material(source="有道", locator="", excerpt="", status="no_match")]
+    calls = 0
+
+    async def complete(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return {"items": [{"pos": "verb", "pattern": "tomorrow"}]}, {}
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    view = await runtime.advance(store, settings, body)
+    assert calls == 1 and view.steps[0].error == "invalid_output"
+
+
+async def test_grammar_retry_is_bounded_for_repeated_invalid_envelopes(
+    store, settings, monkeypatch
+):
+    body = request(["grammar"])
+    body.materials = [Material(source="有道", locator="", excerpt="", status="no_match")]
+    calls = 0
+
+    async def complete(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return {"items": [], "type": "json_object"}, {"input_tokens": None, "output_tokens": 3}
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    view = await runtime.advance(store, settings, body)
+    assert calls == 2 and view.steps[0].error == "invalid_output"
+    async with store.sessions() as db:
+        run = await db.get(SupervisorRun, view.run_id)
+        assert run is not None
+        receipt = run.receipts["grammar"]
+        assert receipt["failure_code"] == "grammar_extra_keys"
+        assert receipt["input_tokens"] is None and receipt["output_tokens"] == 6
+
+
+async def test_grammar_retry_timeout_preserves_unknown_total_usage(store, settings, monkeypatch):
+    body = request(["grammar"])
+    body.materials = [Material(source="有道", locator="", excerpt="", status="no_match")]
+    calls = 0
+
+    async def complete(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise TimeoutError
+        return {"items": [], "type": "json_object"}, {"input_tokens": 10, "output_tokens": 3}
+
+    monkeypatch.setattr(runtime.gateway, "complete", complete)
+    view = await runtime.advance(store, settings, body)
+    assert calls == 2 and view.steps[0].error == "invalid_output"
+    async with store.sessions() as db:
+        run = await db.get(SupervisorRun, view.run_id)
+        assert run is not None
+        receipt = run.receipts["grammar"]
+        assert receipt["failure_code"] == "grammar_retry_failed"
+        assert receipt["input_tokens"] is None and receipt["output_tokens"] is None
 
 
 @pytest.mark.parametrize("configured,limit", [(None, 12), ("50", 50)])
