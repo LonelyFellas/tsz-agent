@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 from openai import APIError
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tsz_agent.config import Settings
@@ -35,6 +36,27 @@ from .tools import DICTIONARIES, search_dictionaries
 
 VERSION = "lexicon-supervisor-v1"
 RELATIONS_VERSION = "lexicon-supervisor-relations-v4"
+
+
+def grammar_failure_code(raw: object, error: ValueError) -> str:
+    if not isinstance(raw, dict):
+        return "grammar_root_invalid"
+    if "items" not in raw:
+        return "grammar_items_missing"
+    if set(raw) != {"items"}:
+        return "grammar_extra_keys"
+    items = raw["items"]
+    if not isinstance(items, list):
+        return "grammar_items_invalid"
+    if len(items) > AGENTS["grammar"].limit:
+        return "grammar_items_limit"
+    if isinstance(error, ValidationError):
+        return "grammar_schema_invalid"
+    if error.args == ("missing_form_pos",):
+        return "grammar_pos_not_in_entry"
+    if error.args == ("unknown_pos",):
+        return "grammar_pos_not_in_catalog"
+    return "grammar_validation_invalid"
 
 
 async def infer(
@@ -74,6 +96,36 @@ async def infer(
         context["equivalent_catalog"] = scope.equivalent_catalog.model_dump()
     elif section == "relations":
         context["forms"] = [form.model_dump() for form in view.proposals.forms]
+    if section == "grammar":
+        raw, receipt = await gateway.complete(settings, instruction, context, classify_failure=True)
+        valid_envelope = (
+            isinstance(raw, dict)
+            and set(raw) == {"items"}
+            and isinstance(raw["items"], list)
+            and len(raw["items"]) <= AGENTS["grammar"].limit
+        )
+        if not valid_envelope and "failure_code" not in receipt:
+            try:
+                async with asyncio.timeout(8):
+                    raw, retry = await gateway.complete(
+                        settings,
+                        instruction + " 仅返回 JSON 对象，唯一键为 items，值是最多 24 条的数组。",
+                        context,
+                        classify_failure=True,
+                    )
+            except (APIError, TimeoutError):
+                receipt.update(
+                    input_tokens=None,
+                    output_tokens=None,
+                    grammar_attempts=2,
+                    failure_code="grammar_retry_failed",
+                )
+                return raw, receipt
+            add_token_usage(receipt, retry)
+            receipt["grammar_attempts"] = 2
+            if "failure_code" in retry:
+                receipt["failure_code"] = retry["failure_code"]
+        return raw, receipt
     if section != "equivalents":
         return await gateway.complete(settings, instruction, context)
     return await infer_equivalents(settings, instruction, context)
@@ -395,9 +447,11 @@ async def advance(
                 raw, receipt = await infer(settings, scope, section, view)
                 try:
                     rows = validate_rows(section, raw, scope, view.proposals, view.sources)
-                except ValueError:
+                except ValueError as error:
                     if section == "equivalents":
                         receipt.setdefault("failure_code", "equivalent_final_validation_invalid")
+                    elif section == "grammar":
+                        receipt.setdefault("failure_code", grammar_failure_code(raw, error))
                     raise
                 if section == "dialect":
                     for row in rows:
