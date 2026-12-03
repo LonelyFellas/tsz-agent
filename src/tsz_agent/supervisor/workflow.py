@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 from openai import APIError
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tsz_agent.config import Settings
@@ -35,6 +36,21 @@ from .tools import DICTIONARIES, search_dictionaries
 
 VERSION = "lexicon-supervisor-v1"
 RELATIONS_VERSION = "lexicon-supervisor-relations-v4"
+
+
+def grammar_failure_code(raw: object, error: ValueError) -> str:
+    if not isinstance(raw, dict) or set(raw) != {"items"}:
+        return "grammar_envelope_invalid"
+    items = raw["items"]
+    if not isinstance(items, list) or len(items) > AGENTS["grammar"].limit:
+        return "grammar_envelope_invalid"
+    if isinstance(error, ValidationError):
+        return "grammar_schema_invalid"
+    if error.args == ("missing_form_pos",):
+        return "grammar_pos_not_in_entry"
+    if error.args == ("unknown_pos",):
+        return "grammar_pos_not_in_catalog"
+    return "grammar_validation_invalid"
 
 
 async def infer(
@@ -74,6 +90,8 @@ async def infer(
         context["equivalent_catalog"] = scope.equivalent_catalog.model_dump()
     elif section == "relations":
         context["forms"] = [form.model_dump() for form in view.proposals.forms]
+    if section == "grammar":
+        return await gateway.complete(settings, instruction, context, classify_failure=True)
     if section != "equivalents":
         return await gateway.complete(settings, instruction, context)
     return await infer_equivalents(settings, instruction, context)
@@ -395,9 +413,11 @@ async def advance(
                 raw, receipt = await infer(settings, scope, section, view)
                 try:
                     rows = validate_rows(section, raw, scope, view.proposals, view.sources)
-                except ValueError:
+                except ValueError as error:
                     if section == "equivalents":
                         receipt.setdefault("failure_code", "equivalent_final_validation_invalid")
+                    elif section == "grammar":
+                        receipt.setdefault("failure_code", grammar_failure_code(raw, error))
                     raise
                 if section == "dialect":
                     for row in rows:

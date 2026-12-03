@@ -54,6 +54,39 @@ def request(sections):
     )
 
 
+@pytest.mark.parametrize(
+    ("raw", "model_failure", "expected"),
+    [
+        (None, "model_json_invalid", "model_json_invalid"),
+        ({"items": "private model output"}, None, "grammar_envelope_invalid"),
+        ({"items": [{"pos": "noun", "pattern": 42}]}, None, "grammar_schema_invalid"),
+        (
+            {"items": [{"pos": "verb", "pattern": "private model output"}]},
+            None,
+            "grammar_pos_not_in_entry",
+        ),
+    ],
+)
+async def test_grammar_failure_receipt_is_classified_without_model_content(
+    store, settings, monkeypatch, raw, model_failure, expected
+):
+    body = request(["grammar"])
+    body.materials = [Material(source="有道", locator="", excerpt="", status="no_match")]
+
+    async def infer(*args):
+        return raw, {"failure_code": model_failure} if model_failure else {}
+
+    monkeypatch.setattr(runtime, "infer", infer)
+    view = await runtime.advance(store, settings, body)
+    assert view.done and view.steps[0].error == "invalid_output"
+    assert "failure_code" not in view.model_dump_json()
+    async with store.sessions() as db:
+        run = await db.get(SupervisorRun, view.run_id)
+        assert run is not None
+        assert run.receipts["grammar"]["failure_code"] == expected
+        assert "private model output" not in str(run.receipts) + str(run.view)
+
+
 @pytest.mark.parametrize("configured,limit", [(None, 12), ("50", 50)])
 async def test_lexicon_run_admission_uses_configured_rolling_limit(
     store, settings, monkeypatch, configured, limit
@@ -1259,7 +1292,7 @@ async def test_lookup_and_new_run_reuse_without_dictionary_http_or_model(
         async with httpx.AsyncClient(transport=httpx.MockTransport(dictionary_reply)) as mock:
             return await search_dictionaries(headword, key, mock, **options)
 
-    async def model(settings, instruction, context):
+    async def model(settings, instruction, context, **kwargs):
         model_calls.append(context["target"])
         if section == "grammar":
             items = [{"pos": "noun", "pattern": "by tomorrow"}]
